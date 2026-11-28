@@ -10,6 +10,24 @@ goal and returns a scalar. `settings` is a dictionary of numerical settings.
 The result dictionary contains `x`, `objective_history`, `iterations`,
 `runtime`, `function_evaluations`, and `termination_reason`.
 
+### Shared numerical settings
+
+Use the same names and defaults for steepest descent and modified Newton:
+
+| Setting | Default | Meaning |
+| --- | ---: | --- |
+| `fd_step` | `1e-6` | Absolute perturbation for the central-difference gradient. |
+| `grad_tol` | `1e-6` | Stop when the Euclidean gradient norm is at or below this value. |
+| `max_iterations` | `1000` | Maximum number of accepted updates. |
+| `initial_step` | `1.0` | Starting step size for each line search. |
+| `backtrack_factor` | `0.5` | Multiply a rejected step size by this factor. |
+| `armijo_c` | `1e-4` | Armijo sufficient-decrease constant. |
+| `max_line_search_steps` | `30` | Maximum number of trials per line search. |
+
+For a controlled comparison, pass all seven settings explicitly with identical
+values to both optimizers, even when using the defaults above. Document and
+pass Newton-specific settings, such as Hessian regularization, separately.
+
 ## Static scenario
 
 Install the dependencies with `python -m pip install -r requirements.txt`.
