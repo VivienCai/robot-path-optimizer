@@ -73,3 +73,14 @@ for one-factor variations in the seed, waypoint count, obstacle position,
 and penalty weights. The runner emits JSON to standard output with shared
 settings, independently checked feasibility, and solver metrics per stage.
 A method whose module is absent is recorded as unavailable.
+
+## Moving-obstacle comparison
+
+Run `python dynamic_experiments.py --max-iterations 10` for matched stationary
+and crossing-obstacle cases. This experiment assumes known constant-velocity
+obstacle trajectories over each clock interval. The planner assigns one second
+per segment by default and limits the robot to 1.5 distance units per second.
+It checks the next motion over the full interval before executing it, then
+replans from the resulting state. A rejected motion leads to a checked wait
+or a stop if waiting is unsafe. JSON includes the executed route, clearance,
+failed replans, and planning time for each update.
