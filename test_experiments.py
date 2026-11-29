@@ -2,6 +2,8 @@ import json
 import unittest
 
 from experiments import SHARED_SETTINGS, compare_static, static_cases
+from geometry import point_to_segment_distance
+from objective import path_length
 from steepest_descent import optimize
 
 
@@ -35,3 +37,18 @@ class StaticComparisonTests(unittest.TestCase):
         self.assertEqual(len(cases["waypoints_40"][1]), 42)
         self.assertNotEqual(cases["higher_weights"][2], cases["baseline"][2])
         self.assertEqual(len(cases), 6)
+
+    def test_waypoint_count_variants_preserve_the_baseline_polyline(self):
+        paths = {name: seed for name, _, seed, _ in static_cases(True)}
+        baseline = paths["baseline"]
+        for label in ("waypoints_10", "waypoints_40"):
+            with self.subTest(label=label):
+                variant = paths[label]
+                self.assertAlmostEqual(path_length(variant), path_length(baseline))
+                for points, reference in ((baseline, variant), (variant, baseline)):
+                    for point in points:
+                        distance = min(
+                            point_to_segment_distance(point, start, end)
+                            for start, end in zip(reference[:-1], reference[1:])
+                        )
+                        self.assertLess(distance, 1e-12)
