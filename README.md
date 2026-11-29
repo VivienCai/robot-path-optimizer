@@ -1,6 +1,38 @@
 # robot-path-optimizer
 For SYDE 411. Robot path planning with steepest descent and modified Newton, including dynamic obstacle avoidance.
 
+## Run locally
+
+From the repository root, set up a Python environment (macOS or Linux):
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Activate `.venv` again when you open a new terminal. To plan a route around a
+fixed obstacle with both solvers and draw the results:
+
+```sh
+python main.py --method both --max-iterations 10
+```
+
+On macOS, run `open figures/static_demo` (or browse to that folder in your file
+manager). `steepest_descent_final_path.png` and `modified_newton_final_path.png`
+show the starting route and each solver's final route. The full report is in
+`results/static_demo/comparison.json`. Check `Feasible:` in the terminal to see
+whether the final route passed the independent obstacle and boundary checks.
+Ten updates per penalty stage is a quick demo budget, not a convergence test.
+See [STATIC_DEMO.md](STATIC_DEMO.md) for output options and how to regenerate
+plots from a saved report.
+
+To run the automated checks:
+
+```sh
+python -m unittest discover -v
+```
+
 ## Shared optimizer interface
 
 Both optimizer modules expose `optimize(objective, x0, settings) -> result`.
@@ -30,9 +62,7 @@ pass Newton-specific settings, such as Hessian regularization, separately.
 
 ## Static scenario
 
-Install the dependencies with `python -m pip install -r requirements.txt`.
-From the repository root, run `python -m unittest discover -v` to check the
-scenario and collision geometry.
+To check the seed paths without running either optimizer:
 
 ```python
 from geometry import validate_path
@@ -80,8 +110,17 @@ shortest independently validated seed or stage result, if one exists.
 
 ## Moving-obstacle comparison
 
-Run `python dynamic_experiments.py --max-iterations 10` for matched stationary
-and crossing-obstacle cases. This experiment assumes known constant-velocity
+Run the moving-obstacle simulation locally for matched stationary and
+crossing-obstacle cases:
+
+```sh
+mkdir -p results
+python dynamic_experiments.py --max-iterations 10 > results/dynamic_comparison.json
+```
+
+This command saves JSON, not an animation. Inspect `route` for the robot's
+executed positions and `updates` for its move, wait, and stop decisions.
+The experiment assumes known constant-velocity
 obstacle trajectories over each clock interval. The planner assigns one second
 per segment by default and limits the robot to 1.5 distance units per second.
 It checks the next motion over the full interval before executing it, then

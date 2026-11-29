@@ -1,9 +1,9 @@
 """Run the static integration demo and save real solver results and plots.
 
 Usage: python main.py --method both --max-iterations 10
-Requires the static experiment runner from PR #7. Modified Newton is available
-after PR #10 is integrated. The default budget is a smoke run, not a final
-experiment or a guarantee of convergence or feasibility.
+Uses the shared static experiment runner for both optimizers. The default
+budget is a smoke run, not a final experiment or a guarantee of convergence or
+feasibility.
 """
 
 import argparse

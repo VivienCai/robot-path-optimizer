@@ -1,16 +1,16 @@
 # Static integration demo
 
-Run from the repository root after installing `requirements.txt`:
+Follow the [README setup](README.md#run-locally) first to activate the virtual
+environment and install NumPy and Matplotlib. From the repository root, run:
 
 ```sh
 python main.py
 python main.py --method both --max-iterations 10
 ```
 
-The first command runs steepest descent. The second runs both solvers once
-`modified_newton.py` from PR #10 is available. This entry point depends on the
-static experiment runner from PR #7; it reuses that runner's scenario, shared
-settings, penalty schedule, and independent validation.
+The first command runs steepest descent. The second runs both steepest descent
+and modified Newton on the same scenario with the same shared settings, penalty
+schedule, and independent validation.
 
 The default is a short integration check with at most 10 accepted updates per
 penalty stage. It is not a final experiment. Increase `--max-iterations` for
@@ -30,6 +30,14 @@ Use `--output-dir` and `--figure-dir` to preserve different runs in separate
 directories; repeated runs with the same directories overwrite matching files.
 `--no-plots` skips figure creation. Plotting runs after the solvers and is
 excluded from reported solver runtime.
+
+If the JSON was saved but plotting failed (for example, because Matplotlib
+was missing), install the dependencies and regenerate the figures without
+running the solvers again:
+
+```sh
+python -c 'import json; from pathlib import Path; from main import save_figures; report = Path("results/static_demo/comparison.json"); save_figures(json.loads(report.read_text()), Path("figures/static_demo"))'
+```
 
 Unavailable methods and errors remain in the JSON, and the command exits with
 status 1 if any selected method is unavailable, errors, or has an incomplete
