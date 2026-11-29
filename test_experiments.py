@@ -1,9 +1,12 @@
 import json
 import unittest
 
+import numpy as np
+
 from experiments import SHARED_SETTINGS, compare_static, static_cases
 from geometry import point_to_segment_distance
 from objective import path_length
+from scenarios import static_scenario
 from steepest_descent import optimize
 
 
@@ -30,6 +33,27 @@ class StaticComparisonTests(unittest.TestCase):
         rows = list(compare_static(static_cases(), {"failing": fail, "other": None}, {}))
         self.assertEqual([row["status"] for row in rows], ["error", "unavailable"])
         self.assertEqual(rows[0]["termination_reason"], "invalid method settings")
+
+    def test_feasible_fallback_preserves_infeasible_final_result(self):
+        scenario = static_scenario()
+        seed = np.array([[1, 5], [5, 7], [9, 5]])
+        stages = iter(([5, 6.5], [5, 5]))
+
+        def solve(objective, x0, settings):
+            x = np.array(next(stages))
+            return {
+                "x": x, "objective_history": [objective(x0), objective(x)],
+                "iterations": 1, "function_evaluations": 2, "runtime": 0.0,
+                "termination_reason": "test",
+            }
+
+        row, = compare_static([("test", scenario, seed, [10, 100])], {"test": solve}, {})
+        self.assertFalse(row["goal_reached_without_collision"])
+        self.assertEqual(row["path"][1], [5, 5])
+        self.assertGreater(row["max_constraint_violation"], 0)
+        self.assertEqual(row["feasible_fallback"]["source"], "stage")
+        self.assertEqual(row["feasible_fallback"]["rho"], 10)
+        self.assertEqual(row["feasible_fallback"]["path"][1], [5, 6.5])
 
     def test_one_factor_cases_include_waypoint_counts_and_variations(self):
         cases = {name: (scenario, seed, weights) for name, scenario, seed, weights in static_cases(True)}
