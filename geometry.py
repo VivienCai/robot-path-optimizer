@@ -3,6 +3,9 @@
 import numpy as np
 
 
+DEFAULT_FEASIBILITY_TOLERANCE = 1e-9
+
+
 def point_to_segment_distance(point, start, end):
     """Return the Euclidean distance from a point to a closed segment."""
     point = np.asarray(point, dtype=float)
@@ -18,7 +21,7 @@ def point_to_segment_distance(point, start, end):
     return float(np.linalg.norm(point - closest))
 
 
-def validate_path(scenario, path, *, tolerance=1e-9):
+def validate_path(scenario, path, *, tolerance=DEFAULT_FEASIBILITY_TOLERANCE):
     """Report static feasibility, constraint violations, and endpoint error.
 
     Clearance is measured from the robot's outer edge to the obstacle.
