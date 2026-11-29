@@ -56,7 +56,7 @@ For obstacle penalties, call
 ## Integration order
 
 1. Jeffrey's geometry feeds into Athithiya's objective.
-2. Athithiya's objective feeds into Jennifer's optimizer and Alena's optimizer.
+2. Athithiya's objective feeds into Vivien's steepest descent optimizer and Alena's modified Newton optimizer.
 3. The optimized paths feed into Jennifer's plots.
 4. Everyone checks the first static example together.
 5. Add moving obstacles and replanning after the static example works.

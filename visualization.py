@@ -66,6 +66,9 @@ def plot_path(
         initial = _validate_path(initial_path, "initial_path")
         ax.plot(initial[:, 0], initial[:, 1], "o--", color="0.55", linewidth=1.5,
                 markersize=3.5, label="Initial path", zorder=3)
+        plotted_points = np.vstack((path_array, initial))
+    else:
+        plotted_points = path_array
     ax.plot(path_array[:, 0], path_array[:, 1], "o-", color="tab:blue", linewidth=2,
             markersize=4, label="Path", zorder=4)
     ax.scatter(*start, marker="s", s=85, color="tab:green", edgecolor="black",
@@ -73,8 +76,11 @@ def plot_path(
     ax.scatter(*goal, marker="*", s=150, color="gold", edgecolor="black",
                linewidth=0.7, label="Goal", zorder=6)
 
-    ax.set_xlim(0, width)
-    ax.set_ylim(0, height)
+    lower = np.minimum(plotted_points.min(axis=0), 0)
+    upper = np.maximum(plotted_points.max(axis=0), [width, height])
+    padding = 0.05 * (upper - lower)
+    ax.set_xlim(lower[0] - padding[0], upper[0] + padding[0])
+    ax.set_ylim(lower[1] - padding[1], upper[1] + padding[1])
     ax.set_aspect("equal", adjustable="box")
     ax.set_xlabel("x (map units)")
     ax.set_ylabel("y (map units)")
