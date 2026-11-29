@@ -52,3 +52,15 @@ scenario's fixed endpoints and reports the maximum coordinate error as
 `1e-9` by default, which is included in the report.
 For obstacle penalties, call
 `geometry.point_to_segment_distance(obstacle_centre, segment_start, segment_end)`.
+
+## Integration order
+
+1. Jeffrey's geometry feeds into Athithiya's objective.
+2. Athithiya's objective feeds into Vivien's steepest descent optimizer and Alena's modified Newton optimizer.
+3. The optimized paths feed into Jennifer's plots.
+4. Everyone checks the first static example together.
+5. Add moving obstacles and replanning after the static example works.
+
+## Visualization
+
+`visualization.py` provides `plot_path(scenario, path, initial_path=...)` for map and path comparisons, and `plot_objective_history(...)` for objective value by iteration. Run `python visualization.py` to create example plots under `figures/`. The paths and objective history are illustrative dummy data for a plotting smoke test; replace them with validated optimizer results before reporting findings.
