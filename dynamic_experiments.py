@@ -78,18 +78,30 @@ def validate_motion(scenario, start, end, t0, t1, max_speed):
     duration = t1 - t0
     if not (0 < duration < np.inf and 0 < max_speed < np.inf):
         raise ValueError("Motion requires a positive finite duration and speed limit.")
+    return _validate_interval(scenario, start, end, (t0, t1), max_speed * duration)
+
+
+def _validate_interval(scenario, start, end, times, travel_limit):
     start, end = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
     boundary = boundary_violations(scenario, [start, end]).max()
-    distance = float(np.linalg.norm(end - start))
-    speed_residual = distance - max_speed * duration
+    distance = float(np.hypot(*(end - start)))
+    if not np.isfinite([boundary, distance, travel_limit]).all():
+        raise FloatingPointError("Motion bounds and distance must be finite.")
+    speed_residual = distance - travel_limit
     clearance = float("inf")
-    for radius, centres in _predictions(scenario, [t0, t1]):
+    for radius, centres in _predictions(scenario, times):
         first, last = np.array([start, end]) - centres
         delta = last - first
         squared = np.dot(delta, delta)
-        fraction = np.clip(-np.dot(first, delta) / squared, 0, 1) if squared else 0.0
-        separation = np.linalg.norm(first + fraction * delta)
+        projection = -np.dot(first, delta)
+        if not np.isfinite([squared, projection]).all():
+            raise FloatingPointError("Collision projection must be finite.")
+        # Clamp the numerator first so division stays within [0, 1].
+        fraction = np.clip(projection, 0, squared) / squared if squared else 0.0
+        separation = np.hypot(*(first + fraction * delta))
         separation -= radius + scenario["robot_radius"]
+        if not np.isfinite(separation):
+            raise FloatingPointError("Collision separation must be finite.")
         clearance = min(clearance, float(separation))
     violation = float(max(0.0, boundary, speed_residual, scenario["safety_margin"] - clearance))
     return {
@@ -109,16 +121,17 @@ def simulate(scenario, optimizer, settings, weights, *, dt=1.0, max_speed=1.5, s
     validate_fixed_endpoints(scenario)
     current = np.array(scenario["start"], dtype=float)
     goal = np.array(scenario["goal"], dtype=float)
+    initial = _validate_interval(scenario, current, current, (0.0, 0.0), 0.0)
     route = [current.tolist()]
     updates = []
     travelled = 0.0
-    clearance = float("inf")
-    max_violation = 0.0
+    clearance = initial["minimum_clearance"]
+    max_violation = initial["max_constraint_violation"]
     failed = 0
-    reason = "Deadline reached."
+    reason = "Deadline reached." if initial["feasible"] else "Initial pose failed validation."
     seed = np.linspace(current, goal, steps + 1)
 
-    for tick in range(steps):
+    for tick in range(steps if initial["feasible"] else 0):
         if np.linalg.norm(current - goal) <= DEFAULT_FEASIBILITY_TOLERANCE:
             reason = "Goal reached."
             break
@@ -170,7 +183,9 @@ def simulate(scenario, optimizer, settings, weights, *, dt=1.0, max_speed=1.5, s
         else:
             seed = np.linspace(current, goal, steps - tick)
 
-    reached = bool(np.linalg.norm(current - goal) <= DEFAULT_FEASIBILITY_TOLERANCE)
+    reached = initial["feasible"] and bool(
+        np.linalg.norm(current - goal) <= DEFAULT_FEASIBILITY_TOLERANCE
+    )
     return {
         "goal_reached_without_collision": reached,
         "termination_reason": "Goal reached." if reached else reason,

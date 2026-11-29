@@ -23,6 +23,21 @@ class DynamicExperimentTests(unittest.TestCase):
         self.assertFalse(report["feasible"])
         self.assertEqual(report["max_constraint_violation"], 1.0)
 
+    def test_colliding_initial_pose_at_goal_is_a_failure(self):
+        scenario = static_scenario()
+        scenario.update(start=[5, 5], goal=[5, 5])
+        result = simulate(scenario, None, {}, [10])
+        self.assertFalse(result["goal_reached_without_collision"])
+        self.assertEqual(result["termination_reason"], "Initial pose failed validation.")
+        self.assertAlmostEqual(result["minimum_clearance"], -1.2)
+        self.assertEqual(result["updates"], [])
+
+    def test_rejects_nonfinite_collision_projection(self):
+        scenario = static_scenario()
+        scenario["obstacles"][0]["position_at"] = lambda t: [1e200 * (1 + t), 5]
+        with self.assertRaisesRegex(FloatingPointError, "Collision projection"):
+            validate_motion(scenario, [1, 5], [2, 5], 0, 1, 2)
+
     def test_waits_in_place_when_plan_is_unsafe_but_wait_is_clear(self):
         scenario = static_scenario()
         result = simulate(scenario, optimize, {"max_iterations": 0}, [10], steps=2)
