@@ -1,8 +1,8 @@
-"""Path representation and map-boundary constraints for optimization."""
+"""Path utilities and the shared static path-planning objective."""
 
 import numpy as np
 
-from geometry import DEFAULT_FEASIBILITY_TOLERANCE
+from geometry import DEFAULT_FEASIBILITY_TOLERANCE, point_to_segment_distance
 
 
 def _points(values, name, minimum_count=0):
@@ -74,3 +74,85 @@ def validate_fixed_endpoints(scenario):
     for name, residuals in zip(("start", "goal"), violations):
         if np.any(residuals > DEFAULT_FEASIBILITY_TOLERANCE):
             raise ValueError(f"Scenario {name} lies outside the usable map bounds.")
+
+
+def _static_obstacles(scenario):
+    robot_radius = float(scenario["robot_radius"])
+    safety_margin = float(scenario["safety_margin"])
+    if not (0 < robot_radius < np.inf and 0 <= safety_margin < np.inf):
+        raise ValueError(
+            "Robot radius must be finite and positive, and safety margin finite and nonnegative."
+        )
+
+    obstacles = []
+    for obstacle in scenario["obstacles"]:
+        centre = np.array(obstacle["position_at"](0.0), dtype=float)
+        if centre.shape != (2,) or not np.isfinite(centre).all():
+            raise ValueError("Obstacle position must be a finite 2D point.")
+        radius = float(obstacle["radius"])
+        required_distance = radius + robot_radius + safety_margin
+        if radius <= 0 or not np.isfinite(required_distance):
+            raise ValueError("Obstacle radius must be positive and the required distance finite.")
+        obstacles.append((centre, required_distance))
+    return obstacles
+
+
+def _segment_residuals(path, obstacles):
+    residuals = np.empty((len(obstacles), len(path) - 1))
+    for row, (centre, required_distance) in enumerate(obstacles):
+        for column, (start, end) in enumerate(zip(path[:-1], path[1:])):
+            residuals[row, column] = required_distance - point_to_segment_distance(
+                centre, start, end
+            )
+    if not np.isfinite(residuals).all():
+        raise FloatingPointError("Obstacle residuals must be finite.")
+    return residuals
+
+
+def obstacle_violations(scenario, path):
+    """Return signed residuals shaped (obstacles, segments) at time zero.
+
+    Rows follow scenario order and columns follow path order. Positive
+    values indicate a violation, including when both segment endpoints clear
+    the obstacle but its interior does not.
+    """
+    return _segment_residuals(_points(path, "Path", 2), _static_obstacles(scenario))
+
+
+def make_objective(scenario, rho):
+    """Build objective(x) for a static scenario and a fixed penalty weight.
+
+    The callable accepts flat intermediate waypoints and returns path length
+    plus rho times the sum of squared positive obstacle and boundary residuals.
+    Obstacle positions are captured at time zero. A zero weight evaluates
+    geometric length alone.
+    """
+    weight = np.asarray(rho)
+    if weight.ndim != 0 or weight.dtype.kind not in "iuf":
+        raise ValueError("Penalty weight must be a finite nonnegative number.")
+    rho = float(weight)
+    if not 0 <= rho < np.inf:
+        raise ValueError("Penalty weight must be a finite nonnegative number.")
+
+    start, goal = _endpoints(scenario)
+    scenario = {**scenario, "start": start, "goal": goal}
+    validate_fixed_endpoints(scenario)
+    obstacles = _static_obstacles(scenario)
+    for name, point in (("start", start), ("goal", goal)):
+        for centre, required_distance in obstacles:
+            distance = np.hypot(*(point - centre))
+            if required_distance - distance > DEFAULT_FEASIBILITY_TOLERANCE:
+                raise ValueError(f"Scenario {name} violates obstacle clearance.")
+
+    def objective(x):
+        path = reconstruct_path(scenario, x)
+        length = path_length(path)
+        if rho == 0:
+            return length
+
+        boundary = np.maximum(boundary_violations(scenario, path[1:-1]), 0.0)
+        obstacle = np.maximum(_segment_residuals(path, obstacles), 0.0)
+        penalty = np.square(boundary).sum() + np.square(obstacle).sum()
+        return float(length + rho * penalty)
+
+    return objective

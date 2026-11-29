@@ -7,12 +7,15 @@ import numpy as np
 from geometry import validate_path
 from objective import (
     boundary_violations,
+    make_objective,
+    obstacle_violations,
     pack_path,
     path_length,
     reconstruct_path,
     validate_fixed_endpoints,
 )
 from scenarios import initial_path, static_scenario
+from steepest_descent import optimize
 
 
 class PathUtilitiesTests(unittest.TestCase):
@@ -98,6 +101,74 @@ class BoundaryConstraintTests(unittest.TestCase):
     def test_rejects_map_that_cannot_fit_robot(self):
         with self.assertRaisesRegex(ValueError, "too small"):
             validate_fixed_endpoints({**self.scenario, "height": 1.5})
+
+
+class PenalizedObjectiveTests(unittest.TestCase):
+    def setUp(self):
+        self.scenario = static_scenario()
+
+    def test_obstacle_residuals_cover_each_obstacle_and_segment(self):
+        self.scenario["obstacles"].append(
+            {"radius": 0.5, "position_at": lambda time: [5.0, 7.0 + time]}
+        )
+        path = [[1, 5], [9, 5], [9, 5]]
+        residuals = obstacle_violations(self.scenario, path)
+        np.testing.assert_allclose(
+            residuals, [[1.3, -2.7], [-1.2, 0.8 - np.hypot(4, 2)]]
+        )
+        report = validate_path(self.scenario, path)
+        self.assertAlmostEqual(residuals.max(), report["max_obstacle_violation"])
+
+    def test_clear_path_has_no_penalty(self):
+        path = initial_path(self.scenario)
+        self.assertTrue(validate_path(self.scenario, path)["feasible"])
+        objective = make_objective(self.scenario, 100)
+        self.assertAlmostEqual(objective(pack_path(path)), path_length(path))
+
+    def test_penalty_sums_positive_residuals_from_both_constraint_types(self):
+        x = [5.0, 5.0, 9.0, -0.2]
+        length = path_length(reconstruct_path(self.scenario, x))
+        self.assertAlmostEqual(make_objective(self.scenario, 0)(x), length)
+        self.assertAlmostEqual(
+            make_objective(self.scenario, 10)(x),
+            length + 10 * (2 * 1.3**2 + 0.5**2),
+        )
+
+    def test_direct_segment_is_penalized_even_without_waypoints(self):
+        self.assertAlmostEqual(make_objective(self.scenario, 10)([]), 8 + 10 * 1.3**2)
+
+    def test_no_obstacles_supports_empty_residuals_and_boundary_only_penalty(self):
+        self.scenario["obstacles"] = []
+        x = [5.0, -0.2]
+        path = reconstruct_path(self.scenario, x)
+        self.assertEqual(obstacle_violations(self.scenario, path).shape, (0, 2))
+        self.assertAlmostEqual(make_objective(self.scenario, 10)(x), path_length(path) + 2.5)
+
+    def test_objective_factory_rejects_invalid_weights(self):
+        for rho in (-1, np.inf, np.nan, [1], 1j):
+            with self.subTest(rho=rho), self.assertRaisesRegex(ValueError, "Penalty weight"):
+                make_objective(self.scenario, rho)
+
+    def test_objective_factory_rejects_invalid_obstacle_geometry(self):
+        obstacle = self.scenario["obstacles"][0]
+        for override, reason in (
+            ({"radius": 0}, "radius"),
+            ({"position_at": lambda _time: [np.nan, 5]}, "position"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                make_objective({**self.scenario, "obstacles": [{**obstacle, **override}]}, 10)
+
+    def test_objective_factory_rejects_invalid_fixed_endpoints(self):
+        for point, reason in (([0.0, 5.0], "usable map"), ([5.0, 5.0], "obstacle clearance")):
+            with self.subTest(point=point), self.assertRaisesRegex(ValueError, f"start.*{reason}"):
+                make_objective({**self.scenario, "start": point}, 10)
+
+    def test_steepest_descent_accepts_the_shared_callable(self):
+        objective = make_objective(self.scenario, 10)
+        x0 = pack_path(initial_path(self.scenario))
+        result = optimize(objective, x0, {"max_iterations": 2})
+        self.assertGreater(result["iterations"], 0)
+        self.assertLess(objective(result["x"]), objective(x0))
 
 
 if __name__ == "__main__":
