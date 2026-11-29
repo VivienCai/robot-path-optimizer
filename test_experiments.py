@@ -1,0 +1,37 @@
+import json
+import unittest
+
+from experiments import SHARED_SETTINGS, compare_static, static_cases
+from steepest_descent import optimize
+
+
+class StaticComparisonTests(unittest.TestCase):
+    def test_matched_run_records_metrics_and_unavailable_method(self):
+        settings = {**SHARED_SETTINGS, "max_iterations": 2}
+        rows = list(compare_static(
+            static_cases(), {"steepest": optimize, "pending": None}, settings
+        ))
+        actual, unavailable = rows
+        self.assertEqual(actual["status"], "evaluated")
+        self.assertEqual(unavailable["status"], "unavailable")
+        for key in ("initial_path", "settings", "weights"):
+            self.assertEqual(actual[key], unavailable[key])
+        self.assertEqual(len(actual["stages"]), 3)
+        self.assertGreater(actual["function_evaluations"], 0)
+        self.assertIsInstance(actual["goal_reached_without_collision"], bool)
+        json.dumps(rows, allow_nan=False)
+
+    def test_errors_are_retained_and_other_methods_run(self):
+        def fail(*_):
+            raise ValueError("invalid method settings")
+
+        rows = list(compare_static(static_cases(), {"failing": fail, "other": None}, {}))
+        self.assertEqual([row["status"] for row in rows], ["error", "unavailable"])
+        self.assertEqual(rows[0]["termination_reason"], "invalid method settings")
+
+    def test_one_factor_cases_include_waypoint_counts_and_variations(self):
+        cases = {name: (scenario, seed, weights) for name, scenario, seed, weights in static_cases(True)}
+        self.assertEqual(len(cases["waypoints_10"][1]), 12)
+        self.assertEqual(len(cases["waypoints_40"][1]), 42)
+        self.assertNotEqual(cases["higher_weights"][2], cases["baseline"][2])
+        self.assertEqual(len(cases), 6)

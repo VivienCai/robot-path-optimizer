@@ -64,3 +64,12 @@ For obstacle penalties, call
 ## Visualization
 
 `visualization.py` provides `plot_path(scenario, path, initial_path=...)` for map and path comparisons, and `plot_objective_history(...)` for objective value by iteration. Run `python visualization.py` to create example plots under `figures/`. The paths and objective history are illustrative dummy data for a plotting smoke test; replace them with validated optimizer results before reporting findings.
+
+## Static comparison
+
+Run `python experiments.py --max-iterations 10` for a short baseline run.
+Omit the iteration override for the default budget, or add `--variants`
+for one-factor variations in the seed, waypoint count, obstacle position,
+and penalty weights. The runner emits JSON to standard output with shared
+settings, independently checked feasibility, and solver metrics per stage.
+A method whose module is absent is recorded as unavailable.
