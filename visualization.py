@@ -43,6 +43,7 @@ def plot_path(
     if start.shape != (2,) or goal.shape != (2,):
         raise ValueError("scenario start and goal must each have shape (2,)")
 
+    created_figure = ax is None
     if ax is None:
         fig, ax = plt.subplots(figsize=(7, 7))
     else:
@@ -87,7 +88,8 @@ def plot_path(
     ax.set_title(title or scenario.get("name", "Robot path"))
     ax.grid(True, alpha=0.25)
     ax.legend(loc="best")
-    fig.tight_layout()
+    if created_figure:
+        fig.tight_layout()
     return fig, ax
 
 
@@ -112,6 +114,7 @@ def plot_objective_history(
     if not np.all(np.isfinite(values)):
         raise ValueError("objective_history values must all be finite")
 
+    created_figure = ax is None
     if ax is None:
         fig, ax = plt.subplots(figsize=(7, 4.5))
     else:
@@ -122,7 +125,8 @@ def plot_objective_history(
     ax.set_ylabel("Objective value")
     ax.set_title(title)
     ax.grid(True, alpha=0.3)
-    fig.tight_layout()
+    if created_figure:
+        fig.tight_layout()
     return fig, ax
 
 
