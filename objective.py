@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from geometry import DEFAULT_FEASIBILITY_TOLERANCE
+
 
 def _points(values, name, minimum_count=0):
     points = np.asarray(values, dtype=float)
@@ -67,8 +69,8 @@ def boundary_violations(scenario, waypoints):
 
 
 def validate_fixed_endpoints(scenario):
-    """Raise ValueError if a fixed endpoint lies outside the inset map."""
+    """Reject boundary violations beyond the shared absolute feasibility tolerance."""
     violations = boundary_violations(scenario, _endpoints(scenario))
     for name, residuals in zip(("start", "goal"), violations):
-        if np.any(residuals > 0):
+        if np.any(residuals > DEFAULT_FEASIBILITY_TOLERANCE):
             raise ValueError(f"Scenario {name} lies outside the usable map bounds.")

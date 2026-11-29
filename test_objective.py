@@ -79,6 +79,13 @@ class BoundaryConstraintTests(unittest.TestCase):
         self.scenario.update(start=[1, 1], goal=[9, 7])
         validate_fixed_endpoints(self.scenario)
 
+    def test_accepts_decimal_boundary_with_default_scenario_margin(self):
+        scenario = static_scenario()
+        scenario["start"] = [0.3, 5.0]
+        path = reconstruct_path(scenario, [5.0, 7.0])
+        self.assertTrue(validate_path(scenario, path)["feasible"])
+        validate_fixed_endpoints(scenario)
+
     def test_errors_identify_invalid_fixed_endpoint(self):
         for key in ("start", "goal"):
             with self.subTest(endpoint=key), self.assertRaisesRegex(ValueError, key):
