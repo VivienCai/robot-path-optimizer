@@ -73,6 +73,10 @@ for one-factor variations in the seed, waypoint count, obstacle position,
 and penalty weights. The runner emits JSON to standard output with shared
 settings, independently checked feasibility, and solver metrics per stage.
 A method whose module is absent is recorded as unavailable.
+Use the final path's feasibility flag in comparisons and plots. Finite
+quadratic penalties can leave a shorter final path with a clearance violation,
+even after more iterations. When this happens, `feasible_fallback` gives the
+shortest independently validated seed or stage result, if one exists.
 
 ## Moving-obstacle comparison
 
@@ -81,6 +85,7 @@ and crossing-obstacle cases. This experiment assumes known constant-velocity
 obstacle trajectories over each clock interval. The planner assigns one second
 per segment by default and limits the robot to 1.5 distance units per second.
 It checks the next motion over the full interval before executing it, then
-replans from the resulting state. A rejected motion leads to a checked wait
+replans from the resulting state. The deadline stays fixed, so the remaining
+planning horizon shrinks after each step. A rejected motion leads to a checked wait
 or a stop if waiting is unsafe. JSON includes the executed route, clearance,
 failed replans, and planning time for each update.

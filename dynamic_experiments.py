@@ -1,4 +1,4 @@
-"""Receding-horizon experiments with known constant-velocity obstacles."""
+"""Fixed-deadline replanning experiments with known constant-velocity obstacles."""
 
 import argparse
 import json

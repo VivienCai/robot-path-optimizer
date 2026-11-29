@@ -6,7 +6,8 @@ import json
 
 import numpy as np
 
-from objective import pack_path, path_length
+from geometry import validate_path
+from objective import pack_path, path_length, reconstruct_path
 from penalty import optimize_static
 from scenarios import initial_path, static_scenario, straight_line_path
 
@@ -77,6 +78,31 @@ def _stage_summary(stage):
     return {key: value for key, value in stage.items() if key != "x"}
 
 
+def _feasible_fallback(scenario, seed, result):
+    """Find the shortest validated seed or earlier stage when the final path fails."""
+    validation = result["validation"]
+    if validation["feasible"]:
+        return None
+    best = None
+    candidates = [(None, seed)]
+    for stage in result["stages"]:
+        x = stage["x"]
+        if stage["objective_history"] and x.shape == result["x"].shape and np.isfinite(x).all():
+            candidates.append((stage["rho"], reconstruct_path(scenario, x)))
+    for rho, path in candidates:
+        if not validate_path(scenario, path, tolerance=validation["tolerance"])["feasible"]:
+            continue
+        length = path_length(path)
+        if best is None or length < best["path_length"]:
+            best = {
+                "source": "seed" if rho is None else "stage",
+                "rho": rho,
+                "path_length": length,
+                "path": path.tolist(),
+            }
+    return best
+
+
 def compare_static(cases, methods, settings):
     """Run each method on the same cases and preserve all reported outcomes."""
     for name, scenario, seed, weights in cases:
@@ -92,6 +118,7 @@ def compare_static(cases, methods, settings):
                 continue
             try:
                 result = optimize_static(scenario, optimizer, x0, settings, weights)
+                fallback = _feasible_fallback(scenario, seed, result)
             except (ValueError, ArithmeticError) as error:
                 yield {**row, "status": "error", "termination_reason": str(error)}
                 continue
@@ -113,6 +140,7 @@ def compare_static(cases, methods, settings):
                 "runtime": result["runtime"],
                 "termination_reason": result["termination_reason"],
                 "path": path.tolist(),
+                "feasible_fallback": fallback,
                 "stages": [_stage_summary(stage) for stage in result["stages"]],
             }
 
