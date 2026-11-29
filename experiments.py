@@ -1,0 +1,161 @@
+"""Controlled static comparisons using the shared optimizer interface."""
+
+import argparse
+import importlib
+import json
+
+import numpy as np
+
+from geometry import validate_path
+from objective import pack_path, path_length, reconstruct_path
+from penalty import optimize_static
+from scenarios import initial_path, static_scenario, straight_line_path
+
+
+SHARED_SETTINGS = {
+    "fd_step": 1e-6,
+    "grad_tol": 1e-6,
+    "max_iterations": 1000,
+    "initial_step": 1.0,
+    "backtrack_factor": 0.5,
+    "armijo_c": 1e-4,
+    "max_line_search_steps": 30,
+}
+DEFAULT_WEIGHTS = (10.0, 100.0, 1000.0)
+
+
+def load_methods():
+    """Load available methods and retain a status slot for pending integrations."""
+    methods = {}
+    for name in ("steepest_descent", "modified_newton"):
+        try:
+            methods[name] = importlib.import_module(name).optimize
+        except ModuleNotFoundError as error:
+            if error.name != name:
+                raise
+            methods[name] = None
+    return methods
+
+
+def _resample_seed(seed, waypoint_count):
+    """Keep direction changes and allocate extra samples by segment length."""
+    steps = np.diff(seed, axis=0)
+    directions = steps / np.linalg.norm(steps, axis=1, keepdims=True)
+    bends = np.any(np.abs(np.diff(directions, axis=0)) > 1e-12, axis=1)
+    vertices = seed[np.r_[True, bends, True]]
+    lengths = np.linalg.norm(np.diff(vertices, axis=0), axis=1)
+    extra_points = waypoint_count + 2 - len(vertices)
+    if extra_points < 0:
+        raise ValueError("Waypoint count is too small to preserve all seed bends.")
+    shares = extra_points * lengths / lengths.sum()
+    extra_per_segment = shares.astype(int)
+    remainder = extra_points - extra_per_segment.sum()
+    largest_remainders = np.argsort(-(shares - extra_per_segment), kind="stable")
+    extra_per_segment[largest_remainders[:remainder]] += 1
+    segments = [
+        np.linspace(start, end, extra + 2)[1:]
+        for start, end, extra in zip(vertices[:-1], vertices[1:], extra_per_segment)
+    ]
+    return np.vstack((vertices[:1], *segments))
+
+
+def static_cases(include_variants=False):
+    """Yield a baseline and optional one-factor variations."""
+    scenario = static_scenario()
+    seed = initial_path(scenario)
+    yield "baseline", scenario, seed, DEFAULT_WEIGHTS
+    if include_variants:
+        yield "straight_seed", scenario, straight_line_path(scenario), DEFAULT_WEIGHTS
+        for count in (10, 40):
+            yield f"waypoints_{count}", scenario, _resample_seed(seed, count), DEFAULT_WEIGHTS
+        shifted = static_scenario()
+        shifted["obstacles"][0]["position_at"] = lambda _time: np.array([5.0, 4.5])
+        yield "shifted_obstacle", shifted, seed, DEFAULT_WEIGHTS
+        yield "higher_weights", scenario, seed, (100.0, 1000.0, 10000.0)
+
+
+def _stage_summary(stage):
+    return {key: value for key, value in stage.items() if key != "x"}
+
+
+def _feasible_fallback(scenario, seed, result):
+    """Find the shortest validated seed or earlier stage when the final path fails."""
+    validation = result["validation"]
+    if validation["feasible"]:
+        return None
+    best = None
+    candidates = [(None, seed)]
+    for stage in result["stages"]:
+        x = stage["x"]
+        if stage["objective_history"] and x.shape == result["x"].shape and np.isfinite(x).all():
+            candidates.append((stage["rho"], reconstruct_path(scenario, x)))
+    for rho, path in candidates:
+        if not validate_path(scenario, path, tolerance=validation["tolerance"])["feasible"]:
+            continue
+        length = path_length(path)
+        if best is None or length < best["path_length"]:
+            best = {
+                "source": "seed" if rho is None else "stage",
+                "rho": rho,
+                "path_length": length,
+                "path": path.tolist(),
+            }
+    return best
+
+
+def compare_static(cases, methods, settings):
+    """Run each method on the same cases and preserve all reported outcomes."""
+    for name, scenario, seed, weights in cases:
+        weights = tuple(weights)
+        x0 = pack_path(seed)
+        for method, optimizer in methods.items():
+            row = {
+                "case": name, "method": method, "weights": list(weights),
+                "settings": dict(settings), "initial_path": seed.tolist(),
+            }
+            if optimizer is None:
+                yield {**row, "status": "unavailable", "termination_reason": f"{method} is not integrated"}
+                continue
+            try:
+                result = optimize_static(scenario, optimizer, x0, settings, weights)
+                fallback = _feasible_fallback(scenario, seed, result)
+            except (ValueError, ArithmeticError) as error:
+                yield {**row, "status": "error", "termination_reason": str(error)}
+                continue
+            validation = result["validation"]
+            path = result["path"]
+            clearance = validation["minimum_clearance"]
+            yield {
+                **row,
+                "status": "evaluated" if result["schedule_completed"] else "incomplete_schedule",
+                "goal_reached_without_collision": validation["feasible"],
+                "path_length": path_length(path),
+                "minimum_clearance": clearance if np.isfinite(clearance) else None,
+                "max_constraint_violation": max(
+                    validation["max_obstacle_violation"], validation["max_boundary_violation"]
+                ),
+                "feasibility_tolerance": validation["tolerance"],
+                "iterations": result["iterations"],
+                "function_evaluations": result["function_evaluations"],
+                "runtime": result["runtime"],
+                "termination_reason": result["termination_reason"],
+                "path": path.tolist(),
+                "feasible_fallback": fallback,
+                "stages": [_stage_summary(stage) for stage in result["stages"]],
+            }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--variants", action="store_true", help="include one-factor variations")
+    parser.add_argument("--max-iterations", type=int, default=SHARED_SETTINGS["max_iterations"])
+    args = parser.parse_args()
+    if args.max_iterations < 0:
+        parser.error("--max-iterations must be nonnegative")
+    settings = {**SHARED_SETTINGS, "max_iterations": args.max_iterations}
+    rows = compare_static(static_cases(args.variants), load_methods(), settings)
+    print(json.dumps(list(rows), indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

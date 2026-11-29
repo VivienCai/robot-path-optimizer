@@ -64,3 +64,28 @@ For obstacle penalties, call
 ## Visualization
 
 `visualization.py` provides `plot_path(scenario, path, initial_path=...)` for map and path comparisons, and `plot_objective_history(...)` for objective value by iteration. Run `python visualization.py` to create example plots under `figures/`. The paths and objective history are illustrative dummy data for a plotting smoke test; replace them with validated optimizer results before reporting findings.
+
+## Static comparison
+
+Run `python experiments.py --max-iterations 10` for a short baseline run.
+Omit the iteration override for the default budget, or add `--variants`
+for one-factor variations in the seed, waypoint count, obstacle position,
+and penalty weights. The runner emits JSON to standard output with shared
+settings, independently checked feasibility, and solver metrics per stage.
+A method whose module is absent is recorded as unavailable.
+Use the final path's feasibility flag in comparisons and plots. Finite
+quadratic penalties can leave a shorter final path with a clearance violation,
+even after more iterations. When this happens, `feasible_fallback` gives the
+shortest independently validated seed or stage result, if one exists.
+
+## Moving-obstacle comparison
+
+Run `python dynamic_experiments.py --max-iterations 10` for matched stationary
+and crossing-obstacle cases. This experiment assumes known constant-velocity
+obstacle trajectories over each clock interval. The planner assigns one second
+per segment by default and limits the robot to 1.5 distance units per second.
+It checks the next motion over the full interval before executing it, then
+replans from the resulting state. The deadline stays fixed, so the remaining
+planning horizon shrinks after each step. A rejected motion leads to a checked wait
+or a stop if waiting is unsafe. JSON includes the executed route, clearance,
+failed replans, and planning time for each update.
