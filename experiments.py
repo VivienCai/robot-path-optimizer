@@ -36,6 +36,28 @@ def load_methods():
     return methods
 
 
+def _resample_seed(seed, waypoint_count):
+    """Keep direction changes and allocate extra samples by segment length."""
+    steps = np.diff(seed, axis=0)
+    directions = steps / np.linalg.norm(steps, axis=1, keepdims=True)
+    bends = np.any(np.abs(np.diff(directions, axis=0)) > 1e-12, axis=1)
+    vertices = seed[np.r_[True, bends, True]]
+    lengths = np.linalg.norm(np.diff(vertices, axis=0), axis=1)
+    extra_points = waypoint_count + 2 - len(vertices)
+    if extra_points < 0:
+        raise ValueError("Waypoint count is too small to preserve all seed bends.")
+    shares = extra_points * lengths / lengths.sum()
+    extra_per_segment = shares.astype(int)
+    remainder = extra_points - extra_per_segment.sum()
+    largest_remainders = np.argsort(-(shares - extra_per_segment), kind="stable")
+    extra_per_segment[largest_remainders[:remainder]] += 1
+    segments = [
+        np.linspace(start, end, extra + 2)[1:]
+        for start, end, extra in zip(vertices[:-1], vertices[1:], extra_per_segment)
+    ]
+    return np.vstack((vertices[:1], *segments))
+
+
 def static_cases(include_variants=False):
     """Yield a baseline and optional one-factor variations."""
     scenario = static_scenario()
@@ -43,11 +65,8 @@ def static_cases(include_variants=False):
     yield "baseline", scenario, seed, DEFAULT_WEIGHTS
     if include_variants:
         yield "straight_seed", scenario, straight_line_path(scenario), DEFAULT_WEIGHTS
-        arc = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(seed, axis=0), axis=1))]
         for count in (10, 40):
-            distances = np.linspace(0, arc[-1], count + 2)
-            path = np.column_stack([np.interp(distances, arc, axis) for axis in seed.T])
-            yield f"waypoints_{count}", scenario, path, DEFAULT_WEIGHTS
+            yield f"waypoints_{count}", scenario, _resample_seed(seed, count), DEFAULT_WEIGHTS
         shifted = static_scenario()
         shifted["obstacles"][0]["position_at"] = lambda _time: np.array([5.0, 4.5])
         yield "shifted_obstacle", shifted, seed, DEFAULT_WEIGHTS
