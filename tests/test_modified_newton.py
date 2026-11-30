@@ -29,15 +29,15 @@ class ModifiedNewtonTests(unittest.TestCase):
         self.assertEqual(calls, 14)
         self.assertEqual(result["function_evaluations"], calls)
 
-    def test_indefinite_hessian_is_shifted_to_produce_descent(self):
-        hessian = np.diag([-2.0, 3.0])
+    def test_indefinite_hessian_floors_only_weak_curvature(self):
+        basis = np.array([[1.0, -1.0], [1.0, 1.0]]) / np.sqrt(2.0)
+        hessian = basis @ np.diag([-2.0, 3.0]) @ basis.T
         gradient = np.array([1.0, 2.0])
 
         direction, slope = _descent_direction(hessian, gradient, floor=0.5)
 
-        # A shift of 2.5 raises the smallest eigenvalue to 0.5.
-        shifted_hessian = np.diag([0.5, 5.5])
-        np.testing.assert_allclose(shifted_hessian @ direction, -gradient)
+        adjusted_hessian = basis @ np.diag([0.5, 3.0]) @ basis.T
+        np.testing.assert_allclose(adjusted_hessian @ direction, -gradient)
         self.assertAlmostEqual(slope, float(gradient @ direction))
         self.assertLess(slope, 0.0)
 
