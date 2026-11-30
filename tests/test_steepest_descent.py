@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from steepest_descent import optimize
+from robot_path_optimizer.optimizers.steepest_descent import optimize
 
 
 class SteepestDescentTests(unittest.TestCase):

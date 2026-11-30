@@ -3,9 +3,11 @@ import unittest
 
 import numpy as np
 
-from dynamic_experiments import compare_dynamic, crossing_scenario, simulate, validate_motion
-from scenarios import static_scenario
-from steepest_descent import optimize
+from robot_path_optimizer.experiments.dynamic import (
+    compare_dynamic, crossing_scenario, simulate, validate_motion,
+)
+from robot_path_optimizer.optimizers.steepest_descent import optimize
+from robot_path_optimizer.planning.scenarios import static_scenario
 
 
 class DynamicExperimentTests(unittest.TestCase):

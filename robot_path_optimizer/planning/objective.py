@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from geometry import DEFAULT_FEASIBILITY_TOLERANCE, point_to_segment_distance
+from .geometry import DEFAULT_FEASIBILITY_TOLERANCE, point_to_segment_distance
 
 
 def _points(values, name, minimum_count=0):

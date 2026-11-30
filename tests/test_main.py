@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from experiments import DEFAULT_WEIGHTS
+from robot_path_optimizer.experiments.static import DEFAULT_WEIGHTS
 
 
 class StaticDemoCliTests(unittest.TestCase):
@@ -16,7 +16,7 @@ class StaticDemoCliTests(unittest.TestCase):
             [sys.executable, "main.py", "--max-iterations", "0",
              "--output-dir", str(root / "results"),
              "--figure-dir", str(root / "figures"), *options],
-            cwd=Path(__file__).resolve().parent,
+            cwd=Path(__file__).resolve().parents[1],
             capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)

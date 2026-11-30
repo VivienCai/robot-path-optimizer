@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from steepest_descent import _central_gradient, _integer_setting, _real_scalar
+from .steepest_descent import _central_gradient, _integer_setting, _real_scalar
 
 
 def _positive_setting(settings, name, default):

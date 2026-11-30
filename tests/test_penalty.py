@@ -2,11 +2,11 @@ import unittest
 
 import numpy as np
 
-from geometry import validate_path
-from objective import pack_path
-from penalty import optimize_static, run_penalty_schedule
-from scenarios import initial_path, static_scenario
-from steepest_descent import optimize
+from robot_path_optimizer.optimizers.steepest_descent import optimize
+from robot_path_optimizer.planning.geometry import validate_path
+from robot_path_optimizer.planning.objective import pack_path
+from robot_path_optimizer.planning.penalty import optimize_static, run_penalty_schedule
+from robot_path_optimizer.planning.scenarios import initial_path, static_scenario
 
 
 class PenaltyScheduleTests(unittest.TestCase):
