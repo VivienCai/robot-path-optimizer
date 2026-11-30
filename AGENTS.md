@@ -32,11 +32,11 @@ Use Python, NumPy, and Matplotlib.
 
 | Person | Responsibility | Main files |
 |---|---|---|
-| Vivien | Steepest descent and initial integration | `steepest_descent.py`, `main.py` |
-| Alena | Modified Newton | `modified_newton.py` |
-| Jeffrey | Scenarios, geometry, simulation, moving obstacles, collision validation | `scenarios.py`, `geometry.py`, `simulation.py` |
-| Athithiya | Shared objective, penalty schedule, experiments, method comparison | `objective.py`, `experiments.py` |
-| Jennifer | Plots, animations, presentation, report assembly | `visualization.py` |
+| Vivien | Steepest descent and initial integration | `robot_path_optimizer/optimizers/steepest_descent.py`, `robot_path_optimizer/static_demo.py`, `main.py` |
+| Alena | Modified Newton | `robot_path_optimizer/optimizers/modified_newton.py` |
+| Jeffrey | Scenarios, geometry, simulation, moving obstacles, collision validation | `robot_path_optimizer/planning/scenarios.py`, `robot_path_optimizer/planning/geometry.py`, `robot_path_optimizer/experiments/dynamic.py` |
+| Athithiya | Shared objective, penalty schedule, experiments, method comparison | `robot_path_optimizer/planning/objective.py`, `robot_path_optimizer/planning/penalty.py`, `robot_path_optimizer/experiments/` |
+| Jennifer | Plots, animations, presentation, report assembly | `robot_path_optimizer/visualization.py` |
 
 Everyone contributes the technical explanation and results for their own component. Report assembly does not mean writing everyone else’s sections.
 
@@ -355,6 +355,6 @@ Keep plotting outside the timed optimization section.
 - Keep commits focused.
 - Merge through pull requests.
 - Coordinate changes to shared interfaces.
-- Keep generated results under `results/` and figures under `figures/`.
+- Keep generated results under `results/` and figures under `figures/` at the repository root. Both directories are ignored by Git.
 - Keep installation and run instructions in `README.md`.
 - Keep dependencies in `requirements.txt`.

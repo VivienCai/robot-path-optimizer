@@ -2,8 +2,8 @@ import unittest
 
 import numpy as np
 
-from geometry import point_to_segment_distance, validate_path
-from scenarios import initial_path, static_scenario, straight_line_path
+from robot_path_optimizer.planning.geometry import point_to_segment_distance, validate_path
+from robot_path_optimizer.planning.scenarios import initial_path, static_scenario, straight_line_path
 
 
 class SegmentDistanceTests(unittest.TestCase):

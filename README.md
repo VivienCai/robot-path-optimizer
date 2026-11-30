@@ -1,6 +1,52 @@
 # robot-path-optimizer
 For SYDE 411. Robot path planning with steepest descent and modified Newton, including dynamic obstacle avoidance.
 
+## Run locally
+
+From the repository root, set up a Python environment (macOS or Linux):
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Activate `.venv` again when you open a new terminal. To plan a route around a
+fixed obstacle with both solvers and draw the results:
+
+```sh
+python main.py --method both --max-iterations 10
+```
+
+On macOS, run `open figures/static_demo` (or browse to that folder in your file
+manager). `steepest_descent_final_path.png` and `modified_newton_final_path.png`
+show the starting route and each solver's final route. The full report is in
+`results/static_demo/comparison.json`. Check `Feasible:` in the terminal to see
+whether the final route passed the independent obstacle and boundary checks.
+Ten updates per penalty stage is a quick demo budget, not a convergence test.
+See the [static demo guide](docs/static-demo.md) for output options and how to regenerate
+plots from a saved report.
+
+To run the automated checks:
+
+```sh
+python -m unittest discover -v
+```
+
+## Repository layout
+
+| Path | What lives there |
+| --- | --- |
+| `main.py` | Launcher for the static demo. |
+| `robot_path_optimizer/static_demo.py` | Runs the demo and saves its report and plots. |
+| `robot_path_optimizer/optimizers/` | Steepest descent and modified Newton. |
+| `robot_path_optimizer/planning/` | Scenarios, collision checks, the path objective, and penalty stages. |
+| `robot_path_optimizer/experiments/` | Static and moving-obstacle comparisons. |
+| `robot_path_optimizer/visualization.py` | Path plots and solver histories. |
+| `tests/` | Automated checks. |
+| `docs/` | Demo instructions. |
+| `results/` and `figures/` | Generated reports and plots at the repository root; ignored by Git. |
+
 ## Shared optimizer interface
 
 Both optimizer modules expose `optimize(objective, x0, settings) -> result`.
@@ -30,13 +76,11 @@ pass Newton-specific settings, such as Hessian regularization, separately.
 
 ## Static scenario
 
-Install the dependencies with `python -m pip install -r requirements.txt`.
-From the repository root, run `python -m unittest discover -v` to check the
-scenario and collision geometry.
+To check the seed paths without running either optimizer:
 
 ```python
-from geometry import validate_path
-from scenarios import initial_path, static_scenario, straight_line_path
+from robot_path_optimizer.planning.geometry import validate_path
+from robot_path_optimizer.planning.scenarios import initial_path, static_scenario, straight_line_path
 
 scenario = static_scenario()
 path = initial_path(scenario)
@@ -63,4 +107,39 @@ For obstacle penalties, call
 
 ## Visualization
 
-`visualization.py` provides `plot_path(scenario, path, initial_path=...)` for map and path comparisons, and `plot_objective_history(...)` for objective value by iteration. Run `python visualization.py` to create example plots under `figures/`. The paths and objective history are illustrative dummy data for a plotting smoke test; replace them with validated optimizer results before reporting findings.
+`robot_path_optimizer/visualization.py` provides `plot_path(scenario, path, initial_path=...)` for map and path comparisons, and `plot_objective_history(...)` for objective value by iteration. Run `python -m robot_path_optimizer.visualization` to create example plots under `figures/`. The paths and objective history are illustrative dummy data for a plotting smoke test; replace them with validated optimizer results before reporting findings.
+
+## Static comparison
+
+Run `python -m robot_path_optimizer.experiments.static --max-iterations 10`
+for a short baseline run.
+Omit the iteration override for the default budget, or add `--variants`
+for one-factor variations in the seed, waypoint count, obstacle position,
+and penalty weights. The runner emits JSON to standard output with shared
+settings, independently checked feasibility, and solver metrics per stage.
+A method whose module is absent is recorded as unavailable.
+Use the final path's feasibility flag in comparisons and plots. Finite
+quadratic penalties can leave a shorter final path with a clearance violation,
+even after more iterations. When this happens, `feasible_fallback` gives the
+shortest independently validated seed or stage result, if one exists.
+
+## Moving-obstacle comparison
+
+Run the moving-obstacle simulation locally for matched stationary and
+crossing-obstacle cases:
+
+```sh
+mkdir -p results
+python -m robot_path_optimizer.experiments.dynamic --max-iterations 10 > results/dynamic_comparison.json
+```
+
+This command saves JSON, not an animation. Inspect `route` for the robot's
+executed positions and `updates` for its move, wait, and stop decisions.
+The experiment assumes known constant-velocity
+obstacle trajectories over each clock interval. The planner assigns one second
+per segment by default and limits the robot to 1.5 distance units per second.
+It checks the next motion over the full interval before executing it, then
+replans from the resulting state. The deadline stays fixed, so the remaining
+planning horizon shrinks after each step. A rejected motion leads to a checked wait
+or a stop if waiting is unsafe. JSON includes the executed route, clearance,
+failed replans, and planning time for each update.
