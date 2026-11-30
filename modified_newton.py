@@ -148,27 +148,39 @@ def optimize(objective, x0, settings):
             return result("Gradient norm is at or below tolerance.")
 
         hessian = _central_hessian(evaluate, x, value, hessian_step)
-        direction, slope = _descent_direction(hessian, gradient, hessian_floor)
-        if not np.isfinite(slope) or slope >= 0.0:
-            return result("Invalid numerical slope for the search direction.")
-        step = initial_step
-        for _ in range(max_trials):
-            with np.errstate(over="ignore", under="ignore"):
-                trial = x + step * direction
-            if np.array_equal(trial, x):
-                # Smaller steps cannot move the iterate at this precision.
-                return result("Line search failed: the step is too small to change the iterate.")
-            if np.isfinite(trial).all():
-                trial_value = evaluate(trial)
-                # Require a strict decrease if the Armijo bound rounds to value.
-                bound = value + armijo_c * step * slope
-                if np.isfinite(trial_value) and trial_value < value and trial_value <= bound:
-                    x, value = trial, trial_value
-                    history.append(value)
-                    iterations += 1
+        accepted = None
+        for multiplier in (1.0, 10.0, 100.0, None):
+            if multiplier is None:
+                direction = -gradient
+                slope = -float(gradient @ gradient)
+                trial_budget = max_trials
+            else:
+                direction, slope = _descent_direction(hessian, gradient, hessian_floor * multiplier)
+                scale = gradient_norm * np.linalg.norm(direction)
+                if not np.isfinite(scale) or -slope < 0.05 * scale:
+                    continue
+                trial_budget = min(max_trials, 8)
+            if not np.isfinite(slope) or slope >= 0:
+                continue
+            step = initial_step
+            for _ in range(trial_budget):
+                with np.errstate(over="ignore", under="ignore"):
+                    trial = x + step * direction
+                if np.array_equal(trial, x):
                     break
-            step *= backtrack_factor
-        else:
+                if np.isfinite(trial).all():
+                    trial_value = evaluate(trial)
+                    bound = value + armijo_c * step * slope
+                    if np.isfinite(trial_value) and trial_value < value and trial_value <= bound:
+                        accepted = trial, trial_value
+                        break
+                step *= backtrack_factor
+            if accepted is not None:
+                break
+        if accepted is None:
             return result("Line search failed: no trial satisfied Armijo within the trial limit.")
+        x, value = accepted
+        history.append(value)
+        iterations += 1
 
     return result("Iteration limit reached.")
