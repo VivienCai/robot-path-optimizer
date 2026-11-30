@@ -143,3 +143,70 @@ replans from the resulting state. The deadline stays fixed, so the remaining
 planning horizon shrinks after each step. A rejected motion leads to a checked wait
 or a stop if waiting is unsafe. JSON includes the executed route, clearance,
 failed replans, and planning time for each update.
+
+### Long-course slalom comparison
+
+```sh
+mkdir -p results
+python -m robot_path_optimizer.experiments.dynamic --slalom --max-iterations 10 > results/slalom_comparison.json
+```
+
+All three cases use a 16 × 10 map, two fixed islands, and the same 14-unit
+straight-line seed. The robot replans every 2 s, has a 20 s deadline, and can
+travel at up to 1.225 units/s. Both solvers use the same planning settings.
+
+| Case | Layout and timing |
+| --- | --- |
+| `slalom_fixed` | The west and east discs are parked at their 4 s and 12 s positions, respectively, creating a stationary slalom around all four obstacles. |
+| `slalom_staggered` | Two movers travel in opposite directions and obstruct the seed at different points, leaving room to steer below the first and above the second. |
+| `slalom_delayed` | The same movers follow the same trajectories 2 s later. |
+
+The slalom uses a 0.03-unit buffer in the penalized planning objective.
+It adds 0.03 units to the planning clearance and wall inset and subtracts
+0.03 units from planned travel per step. The execution validator applies the
+physical limits, including the original 0.1-unit obstacle clearance. This
+gives the soft-penalty solver room for small numerical shortfalls.
+
+Compare completion, route shape, minimum clearance, and distance. The fixed
+case shows the detour in a map with four parked obstacles. The staggered and
+delayed cases isolate the effect of crossing timing.
+
+### Pathfinding demo
+
+```sh
+mkdir -p results
+python -m robot_path_optimizer.experiments.dynamic --detour-demo --max-iterations 10 > results/detour_demo.json
+```
+
+A slow-moving obstacle blocks the straight route throughout the time window
+in which the robot could reach the midpoint and still make the 10-second
+deadline at 1.5 units/s. This case shows whether each solver finds and
+executes a spatial detour. Use the three-obstacle benchmark below to compare
+how changes in crossing times affect waiting and goal completion.
+
+### Three-obstacle timing benchmark
+
+```sh
+mkdir -p results
+python -m robot_path_optimizer.experiments.dynamic --multi-obstacle --max-iterations 10 > results/multi_obstacle_quick.json
+```
+
+The three cases share the same 10 × 10 map, start, goal, robot, fixed island,
+and planning settings. The island limits upward detours near the middle of
+the map. Two other obstacles cross the direct route in opposite directions at
+`x = 3.2` and `x = 7.0`. The scenarios are defined in
+`robot_path_optimizer/planning/scenarios.py`.
+
+| Case | Crossing schedule | What to compare |
+| --- | --- | --- |
+| `multi_obstacle_parked` | Both movers stay at their staggered starting positions | Baseline with the same initial layout as the staggered case. |
+| `multi_obstacle_early` | Crossings at 1 s and 5 s | How advancing both trajectories changes the route and wait decisions. |
+| `multi_obstacle_staggered` | Crossings at 3 s and 7 s | How the planner responds when both crossings conflict with the straight-line seed. |
+
+Compare goal completion before comparing distance, then inspect minimum
+clearance and the timestamps of any waits or stops. A short partial route can
+indicate a failed run. The staggered case has a hand-built reference detour
+that reaches the goal safely in 9 s, checked by the dynamic scenario tests.
+Both solvers start from the same straight-line seed.
+Omit `--max-iterations 10` to repeat the comparison
+with the default budget of 100 iterations per penalty stage.

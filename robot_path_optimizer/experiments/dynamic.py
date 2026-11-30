@@ -17,7 +17,12 @@ from ..planning.objective import (
     validate_fixed_endpoints,
 )
 from ..planning.penalty import run_penalty_schedule
-from ..planning.scenarios import static_scenario
+from ..planning.scenarios import (
+    detour_demo_scenario, multi_obstacle_scenario, slalom_scenario, static_scenario,
+)
+
+
+SLALOM_SIMULATION = {"dt": 2.0, "max_speed": 1.225, "planning_buffer": 0.03}
 
 
 def crossing_scenario(moving=True):
@@ -112,11 +117,17 @@ def _validate_interval(scenario, start, end, times, travel_limit):
     }
 
 
-def simulate(scenario, optimizer, settings, weights, *, dt=1.0, max_speed=1.5, steps=10):
-    """Plan to a fixed deadline with affine obstacles and execute one checked step at a time."""
+def simulate(
+    scenario, optimizer, settings, weights, *, dt=1.0, max_speed=1.5, steps=10,
+    planning_buffer=0.0,
+):
+    """Execute checked motions with an optional buffer on the soft planning constraints."""
     steps = operator.index(steps)
     if steps < 1 or not (0 < dt < np.inf and 0 < max_speed < np.inf):
         raise ValueError("Require at least one step, positive finite dt and max_speed.")
+    travel_limit = max_speed * dt
+    if not 0 <= planning_buffer < travel_limit:
+        raise ValueError("Planning buffer must be nonnegative and below the per-step travel limit.")
     weights = tuple(weights)
     validate_fixed_endpoints(scenario)
     current = np.array(scenario["start"], dtype=float)
@@ -140,8 +151,11 @@ def simulate(scenario, optimizer, settings, weights, *, dt=1.0, max_speed=1.5, s
         times = dt * np.arange(tick, steps + 1)
         local = {**scenario, "start": current}
         predictions = _predictions(local, times)
+        planning_scenario = {**local, "safety_margin": local["safety_margin"] + planning_buffer}
         result = run_penalty_schedule(
-            lambda rho: _timed_objective(local, predictions, max_speed * dt, rho),
+            lambda rho: _timed_objective(
+                planning_scenario, predictions, travel_limit - planning_buffer, rho,
+            ),
             optimizer, pack_path(seed), settings, weights,
         )
         plan = reconstruct_path(local, result["x"])
@@ -196,6 +210,8 @@ def simulate(scenario, optimizer, settings, weights, *, dt=1.0, max_speed=1.5, s
         "route": route,
         "dt": dt,
         "max_speed": max_speed,
+        "deadline": steps * dt,
+        "planning_buffer": planning_buffer,
         "feasibility_tolerance": DEFAULT_FEASIBILITY_TOLERANCE,
         "updates": updates,
         **{key: sum(update[key] for update in updates)
@@ -203,11 +219,13 @@ def simulate(scenario, optimizer, settings, weights, *, dt=1.0, max_speed=1.5, s
     }
 
 
-def compare_dynamic(methods, settings, weights=DEFAULT_WEIGHTS):
-    """Compare both methods on identical stationary and moving cases."""
+def compare_dynamic(methods, settings, weights=DEFAULT_WEIGHTS, *, scenarios=None, simulation=None):
+    """Run each method on the same scenarios and simulation settings."""
     weights = tuple(weights)
-    for moving in (False, True):
-        scenario = crossing_scenario(moving)
+    simulation = {} if simulation is None else simulation
+    if scenarios is None:
+        scenarios = (crossing_scenario(False), crossing_scenario(True))
+    for scenario in scenarios:
         for method, optimizer in methods.items():
             row = {
                 "case": scenario["name"], "method": method,
@@ -217,7 +235,7 @@ def compare_dynamic(methods, settings, weights=DEFAULT_WEIGHTS):
                 yield {**row, "status": "unavailable", "termination_reason": f"{method} is not integrated"}
                 continue
             try:
-                result = simulate(scenario, optimizer, settings, weights)
+                result = simulate(scenario, optimizer, settings, weights, **simulation)
             except (ValueError, ArithmeticError) as error:
                 yield {**row, "status": "error", "termination_reason": str(error)}
                 continue
@@ -227,11 +245,34 @@ def compare_dynamic(methods, settings, weights=DEFAULT_WEIGHTS):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--max-iterations", type=int, default=100)
+    scenario_group = parser.add_mutually_exclusive_group()
+    scenario_group.add_argument(
+        "--multi-obstacle", action="store_true",
+        help="Run the parked, early, and staggered three-obstacle cases.",
+    )
+    scenario_group.add_argument(
+        "--detour-demo", action="store_true",
+        help="Run the slow crossing that forces a geometric detour.",
+    )
+    scenario_group.add_argument(
+        "--slalom", action="store_true",
+        help="Compare parked obstacles, staggered crossings, and delayed crossings on a longer map.",
+    )
     args = parser.parse_args()
     if args.max_iterations < 0:
         parser.error("--max-iterations must be nonnegative")
     settings = {**SHARED_SETTINGS, "max_iterations": args.max_iterations}
-    print(json.dumps(list(compare_dynamic(load_methods(), settings)), indent=2, allow_nan=False))
+    scenarios = None
+    simulation = None
+    if args.multi_obstacle:
+        scenarios = [multi_obstacle_scenario(case) for case in ("parked", "early", "staggered")]
+    elif args.detour_demo:
+        scenarios = [detour_demo_scenario()]
+    elif args.slalom:
+        scenarios = [slalom_scenario(case) for case in ("fixed", "staggered", "delayed")]
+        simulation = SLALOM_SIMULATION
+    rows = compare_dynamic(load_methods(), settings, scenarios=scenarios, simulation=simulation)
+    print(json.dumps(list(rows), indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

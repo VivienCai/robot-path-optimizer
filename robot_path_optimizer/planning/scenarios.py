@@ -1,4 +1,4 @@
-"""Static map and example paths for the first integration milestone."""
+"""Static and moving-obstacle benchmark scenarios."""
 
 import numpy as np
 
@@ -25,6 +25,83 @@ def static_scenario():
             }
         ],
     }
+
+
+def _vertical_obstacle(name, radius, x, y, speed=0.0):
+    def position_at(time):
+        return np.array([x, y + speed * time])
+
+    return {"name": name, "radius": radius, "position_at": position_at}
+
+
+def detour_demo_scenario():
+    """Create a crossing that blocks straight travel at the default speed and deadline."""
+    scenario = static_scenario()
+    scenario.update(
+        name="forced_detour",
+        obstacles=[_vertical_obstacle("Slow crossing", 0.95, 5.0, 4.1, 0.25)],
+    )
+    return scenario
+
+
+def multi_obstacle_scenario(crossings="staggered"):
+    """Build a matched three-obstacle case for the 10-second benchmark.
+
+    The staggered movers cross y=5 at 3 s and 7 s. The early case
+    advances both trajectories by 2 s. The parked case freezes them
+    at the staggered case's initial positions.
+    """
+    if crossings not in ("parked", "early", "staggered"):
+        raise ValueError("Crossings must be 'parked', 'early', or 'staggered'.")
+
+    scenario = static_scenario()
+    advance = 2.0 if crossings == "early" else 0.0
+    moving = crossings != "parked"
+    west_speed = 0.48
+    east_speed = -0.5
+    scenario.update(
+        name=f"multi_obstacle_{crossings}",
+        obstacles=[
+            _vertical_obstacle("Fixed island", 0.9, 5.0, 6.3),
+            _vertical_obstacle(
+                "West crossing", 0.65, 3.2, 5.0 + west_speed * (advance - 3.0),
+                west_speed if moving else 0.0,
+            ),
+            _vertical_obstacle(
+                "East crossing", 0.75, 7.0, 5.0 + east_speed * (advance - 7.0),
+                east_speed if moving else 0.0,
+            ),
+        ],
+    )
+    return scenario
+
+
+def slalom_scenario(crossings="staggered"):
+    """Return a 16 × 10 course with two islands and two parked or moving obstacles."""
+    if crossings not in ("fixed", "staggered", "delayed"):
+        raise ValueError("Crossings must be 'fixed', 'staggered', or 'delayed'.")
+
+    scenario = static_scenario()
+    delay = 2.0 if crossings == "delayed" else 0.0
+    speed = 0.2
+    west_y = 5.65 - speed * (6.4 + delay)
+    east_y = 4.4 + speed * (14.4 + delay)
+    if crossings == "fixed":
+        # Park the west disc at its 4 s position and the east disc at its 12 s
+        # position. Each occupies the centerline throughout the run.
+        west_y += speed * 4.0
+        east_y -= speed * 12.0
+        speed = 0.0
+    scenario.update(
+        name=f"slalom_{crossings}", width=16.0, goal=np.array([15.0, 5.0]),
+        obstacles=[
+            _vertical_obstacle("North island", 0.8, 7.5, 6.6),
+            _vertical_obstacle("South island", 0.8, 9.0, 3.4),
+            _vertical_obstacle("West crossing", 1.1, 5.5, west_y, speed),
+            _vertical_obstacle("East crossing", 1.1, 11.0, east_y, -speed),
+        ],
+    )
+    return scenario
 
 
 def initial_path(scenario):
