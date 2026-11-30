@@ -27,9 +27,16 @@ Outputs:
   final iterate.
 
 Use `--output-dir` and `--figure-dir` to preserve different runs in separate
-directories; repeated runs with the same directories overwrite matching files.
-`--no-plots` skips figure creation. Plotting runs after the solvers and is
-excluded from reported solver runtime.
+directories. Each run replaces `comparison.json` and clears the demo's reserved
+PNG filenames from the selected figure directory before saving current plots.
+This removes old method, fallback, and penalty-stage plots while preserving
+unrelated files and subdirectories. Reserved names start with `steepest_descent_`
+or `modified_newton_` and end in `final_path.png`, `feasible_fallback.png`, or
+`stage_<positive integer>_history.png`.
+`--no-plots` skips figure creation and clears any old demo plots in the selected
+directory without creating it if absent. Plotting runs after the solvers and is
+excluded from reported solver runtime. Regenerating plots from saved JSON below
+uses the same cleanup rule.
 
 If the JSON was saved but plotting failed (for example, because Matplotlib
 was missing), install the dependencies and regenerate the figures without

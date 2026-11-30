@@ -8,14 +8,29 @@ feasibility.
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from experiments import SHARED_SETTINGS, compare_static, load_methods, static_cases
 from scenarios import static_scenario
 
 
+def clear_demo_figures(directory):
+    """Remove only filenames reserved for this demo, without creating a folder."""
+    if not directory.exists():
+        return
+    pattern = re.compile(
+        r"(?:steepest_descent|modified_newton)_"
+        r"(?:final_path|feasible_fallback|stage_[1-9][0-9]*_history)\.png"
+    )
+    for path in directory.iterdir():
+        if pattern.fullmatch(path.name) and path.is_file():
+            path.unlink()
+
+
 def save_figures(rows, directory):
     """Keep the final iterate, feasible fallback, and penalty stages distinct."""
+    clear_demo_figures(directory)
     import matplotlib
 
     matplotlib.use("Agg")
@@ -91,7 +106,9 @@ def main():
                   f"objective evaluations: {row['function_evaluations']}; "
                   f"solver runtime: {row['runtime']:.3f}s")
         print(f"  Termination: {row['termination_reason']}")
-    if not args.no_plots:
+    if args.no_plots:
+        clear_demo_figures(args.figure_dir)
+    else:
         save_figures(rows, args.figure_dir)
         print(f"\nSaved figures: {args.figure_dir}")
     return int(any(row["status"] != "evaluated" for row in rows))
