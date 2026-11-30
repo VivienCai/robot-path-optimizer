@@ -48,14 +48,15 @@ def _central_hessian(evaluate, x, value, step):
 
 
 def _descent_direction(hessian, gradient, floor):
-    """Use shifted Newton curvature when it yields a finite descent direction."""
+    """Floor weak curvature modes to obtain a finite Newton descent direction."""
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
         if hessian is not None:
             try:
-                smallest = np.linalg.eigvalsh(hessian)[0]
-                shift = max(0.0, floor - smallest)
-                adjusted = hessian + shift * np.eye(gradient.size)
-                direction = np.linalg.solve(adjusted, -gradient)
+                eigenvalues, eigenvectors = np.linalg.eigh(hessian)
+                # Floor only weak or negative curvature modes.
+                # Solve in the orthonormal eigenbasis of the symmetric Hessian.
+                projected_gradient = eigenvectors.T @ gradient
+                direction = -eigenvectors @ (projected_gradient / np.maximum(eigenvalues, floor))
                 slope = float(gradient @ direction)
                 if np.isfinite(direction).all() and np.isfinite(slope) and slope < 0.0:
                     return direction, slope
@@ -75,8 +76,8 @@ def optimize(objective, x0, settings):
         backtrack_factor (0.5): shrink factor strictly between zero and one.
         armijo_c (1e-4): sufficient-decrease constant between zero and one.
         max_line_search_steps (30): positive trial budget per line search.
-        hessian_step (1e-4): positive absolute Hessian perturbation.
-        hessian_floor (1e-3): positive minimum eigenvalue after shifting.
+        hessian_step (1e-3): positive absolute Hessian perturbation.
+        hessian_floor (1e-3): positive minimum eigenvalue after flooring.
 
     Invalid inputs or settings raise ValueError. Numerical failures during
     optimization are reported in the result, with only valid values in the
@@ -94,7 +95,7 @@ def optimize(objective, x0, settings):
         raise ValueError("x0 must contain only finite values.")
 
     fd_step = _positive_setting(settings, "fd_step", 1e-6)
-    hessian_step = _positive_setting(settings, "hessian_step", 1e-4)
+    hessian_step = _positive_setting(settings, "hessian_step", 1e-3)
     hessian_floor = _positive_setting(settings, "hessian_floor", 1e-3)
     initial_step = _positive_setting(settings, "initial_step", 1.0)
     grad_tol = _real_scalar(settings.get("grad_tol", 1e-6))
