@@ -75,7 +75,7 @@ def optimize(objective, x0, settings):
         backtrack_factor (0.5): shrink factor strictly between zero and one.
         armijo_c (1e-4): sufficient-decrease constant between zero and one.
         max_line_search_steps (30): positive trial budget per line search.
-        hessian_step (1e-4): positive absolute Hessian perturbation.
+        hessian_step (1e-3): positive absolute Hessian perturbation.
         hessian_floor (1e-3): positive minimum eigenvalue after shifting.
 
     Invalid inputs or settings raise ValueError. Numerical failures during
@@ -94,7 +94,7 @@ def optimize(objective, x0, settings):
         raise ValueError("x0 must contain only finite values.")
 
     fd_step = _positive_setting(settings, "fd_step", 1e-6)
-    hessian_step = _positive_setting(settings, "hessian_step", 1e-4)
+    hessian_step = _positive_setting(settings, "hessian_step", 1e-3)
     hessian_floor = _positive_setting(settings, "hessian_floor", 1e-3)
     initial_step = _positive_setting(settings, "initial_step", 1.0)
     grad_tol = _real_scalar(settings.get("grad_tol", 1e-6))
