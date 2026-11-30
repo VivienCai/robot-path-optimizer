@@ -10,7 +10,7 @@ class ModifiedNewtonTests(unittest.TestCase):
     def test_weak_direction_is_retried_with_a_higher_floor(self):
         x0 = np.array([1.0, 0.0])
         with patch(
-            "modified_newton._descent_direction",
+            "robot_path_optimizer.optimizers.modified_newton._descent_direction",
             side_effect=[(np.array([-0.01, 1.0]), -0.02), (np.array([-1.0, 0.0]), -2.0)],
         ) as direction:
             result = optimize(lambda x: x @ x, x0, {"max_iterations": 1})
@@ -21,7 +21,7 @@ class ModifiedNewtonTests(unittest.TestCase):
 
     def test_exhausted_newton_backtracking_retries_with_a_higher_floor(self):
         with patch(
-            "modified_newton._descent_direction",
+            "robot_path_optimizer.optimizers.modified_newton._descent_direction",
             side_effect=[(np.array([-2048.0]), -4096.0), (np.array([-1.0]), -2.0)],
         ) as direction:
             result = optimize(lambda x: x @ x, np.array([1.0]), {"max_iterations": 1})
@@ -39,7 +39,7 @@ class ModifiedNewtonTests(unittest.TestCase):
             return x @ x
 
         with patch(
-            "modified_newton._descent_direction",
+            "robot_path_optimizer.optimizers.modified_newton._descent_direction",
             return_value=(np.array([-2048.0]), -4096.0),
         ) as direction:
             result = optimize(
