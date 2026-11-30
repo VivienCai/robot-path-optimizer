@@ -7,17 +7,17 @@ import time
 
 import numpy as np
 
-from experiments import DEFAULT_WEIGHTS, SHARED_SETTINGS, load_methods
-from geometry import DEFAULT_FEASIBILITY_TOLERANCE, point_to_segment_distance
-from objective import (
+from .static import DEFAULT_WEIGHTS, SHARED_SETTINGS, load_methods
+from ..planning.geometry import DEFAULT_FEASIBILITY_TOLERANCE, point_to_segment_distance
+from ..planning.objective import (
     boundary_violations,
     pack_path,
     path_length,
     reconstruct_path,
     validate_fixed_endpoints,
 )
-from penalty import run_penalty_schedule
-from scenarios import static_scenario
+from ..planning.penalty import run_penalty_schedule
+from ..planning.scenarios import static_scenario
 
 
 def crossing_scenario(moving=True):

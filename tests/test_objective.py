@@ -4,8 +4,9 @@ import unittest
 
 import numpy as np
 
-from geometry import validate_path
-from objective import (
+from robot_path_optimizer.optimizers.steepest_descent import optimize
+from robot_path_optimizer.planning.geometry import validate_path
+from robot_path_optimizer.planning.objective import (
     boundary_violations,
     make_objective,
     obstacle_violations,
@@ -14,8 +15,7 @@ from objective import (
     reconstruct_path,
     validate_fixed_endpoints,
 )
-from scenarios import initial_path, static_scenario
-from steepest_descent import optimize
+from robot_path_optimizer.planning.scenarios import initial_path, static_scenario
 
 
 class PathUtilitiesTests(unittest.TestCase):

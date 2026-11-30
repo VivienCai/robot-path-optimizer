@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from geometry import validate_path
-from objective import make_objective, reconstruct_path
+from .geometry import validate_path
+from .objective import make_objective, reconstruct_path
 
 
 def run_penalty_schedule(objective_factory, optimizer, x0, settings, weights):

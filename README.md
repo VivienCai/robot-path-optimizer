@@ -24,7 +24,7 @@ show the starting route and each solver's final route. The full report is in
 `results/static_demo/comparison.json`. Check `Feasible:` in the terminal to see
 whether the final route passed the independent obstacle and boundary checks.
 Ten updates per penalty stage is a quick demo budget, not a convergence test.
-See [STATIC_DEMO.md](STATIC_DEMO.md) for output options and how to regenerate
+See the [static demo guide](docs/static-demo.md) for output options and how to regenerate
 plots from a saved report.
 
 To run the automated checks:
@@ -32,6 +32,20 @@ To run the automated checks:
 ```sh
 python -m unittest discover -v
 ```
+
+## Repository layout
+
+| Path | What lives there |
+| --- | --- |
+| `main.py` | Launcher for the static demo. |
+| `robot_path_optimizer/static_demo.py` | Runs the demo and saves its report and plots. |
+| `robot_path_optimizer/optimizers/` | Steepest descent and modified Newton. |
+| `robot_path_optimizer/planning/` | Scenarios, collision checks, the path objective, and penalty stages. |
+| `robot_path_optimizer/experiments/` | Static and moving-obstacle comparisons. |
+| `robot_path_optimizer/visualization.py` | Path plots and solver histories. |
+| `tests/` | Automated checks. |
+| `docs/` | Demo instructions. |
+| `results/` and `figures/` | Generated reports and plots at the repository root; ignored by Git. |
 
 ## Shared optimizer interface
 
@@ -65,8 +79,8 @@ pass Newton-specific settings, such as Hessian regularization, separately.
 To check the seed paths without running either optimizer:
 
 ```python
-from geometry import validate_path
-from scenarios import initial_path, static_scenario, straight_line_path
+from robot_path_optimizer.planning.geometry import validate_path
+from robot_path_optimizer.planning.scenarios import initial_path, static_scenario, straight_line_path
 
 scenario = static_scenario()
 path = initial_path(scenario)
@@ -93,11 +107,12 @@ For obstacle penalties, call
 
 ## Visualization
 
-`visualization.py` provides `plot_path(scenario, path, initial_path=...)` for map and path comparisons, and `plot_objective_history(...)` for objective value by iteration. Run `python visualization.py` to create example plots under `figures/`. The paths and objective history are illustrative dummy data for a plotting smoke test; replace them with validated optimizer results before reporting findings.
+`robot_path_optimizer/visualization.py` provides `plot_path(scenario, path, initial_path=...)` for map and path comparisons, and `plot_objective_history(...)` for objective value by iteration. Run `python -m robot_path_optimizer.visualization` to create example plots under `figures/`. The paths and objective history are illustrative dummy data for a plotting smoke test; replace them with validated optimizer results before reporting findings.
 
 ## Static comparison
 
-Run `python experiments.py --max-iterations 10` for a short baseline run.
+Run `python -m robot_path_optimizer.experiments.static --max-iterations 10`
+for a short baseline run.
 Omit the iteration override for the default budget, or add `--variants`
 for one-factor variations in the seed, waypoint count, obstacle position,
 and penalty weights. The runner emits JSON to standard output with shared
@@ -115,7 +130,7 @@ crossing-obstacle cases:
 
 ```sh
 mkdir -p results
-python dynamic_experiments.py --max-iterations 10 > results/dynamic_comparison.json
+python -m robot_path_optimizer.experiments.dynamic --max-iterations 10 > results/dynamic_comparison.json
 ```
 
 This command saves JSON, not an animation. Inspect `route` for the robot's

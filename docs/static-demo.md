@@ -1,6 +1,6 @@
 # Static integration demo
 
-Follow the [README setup](README.md#run-locally) first to activate the virtual
+Follow the [README setup](../README.md#run-locally) first to activate the virtual
 environment and install NumPy and Matplotlib. From the repository root, run:
 
 ```sh
@@ -43,7 +43,7 @@ was missing), install the dependencies and regenerate the figures without
 running the solvers again:
 
 ```sh
-python -c 'import json; from pathlib import Path; from main import save_figures; report = Path("results/static_demo/comparison.json"); save_figures(json.loads(report.read_text()), Path("figures/static_demo"))'
+python -c 'import json; from pathlib import Path; from robot_path_optimizer.static_demo import save_figures; report = Path("results/static_demo/comparison.json"); save_figures(json.loads(report.read_text()), Path("figures/static_demo"))'
 ```
 
 Unavailable methods and errors remain in the JSON, and the command exits with

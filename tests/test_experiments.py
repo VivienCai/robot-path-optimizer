@@ -3,11 +3,11 @@ import unittest
 
 import numpy as np
 
-from experiments import SHARED_SETTINGS, compare_static, static_cases
-from geometry import point_to_segment_distance
-from objective import path_length
-from scenarios import static_scenario
-from steepest_descent import optimize
+from robot_path_optimizer.experiments.static import SHARED_SETTINGS, compare_static, static_cases
+from robot_path_optimizer.optimizers.steepest_descent import optimize
+from robot_path_optimizer.planning.geometry import point_to_segment_distance
+from robot_path_optimizer.planning.objective import path_length
+from robot_path_optimizer.planning.scenarios import static_scenario
 
 
 class StaticComparisonTests(unittest.TestCase):

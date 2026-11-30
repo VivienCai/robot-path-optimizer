@@ -6,10 +6,10 @@ import json
 
 import numpy as np
 
-from geometry import validate_path
-from objective import pack_path, path_length, reconstruct_path
-from penalty import optimize_static
-from scenarios import initial_path, static_scenario, straight_line_path
+from ..planning.geometry import validate_path
+from ..planning.objective import pack_path, path_length, reconstruct_path
+from ..planning.penalty import optimize_static
+from ..planning.scenarios import initial_path, static_scenario, straight_line_path
 
 
 SHARED_SETTINGS = {
@@ -28,10 +28,11 @@ def load_methods():
     """Load available methods and retain a status slot for pending integrations."""
     methods = {}
     for name in ("steepest_descent", "modified_newton"):
+        module_name = f"robot_path_optimizer.optimizers.{name}"
         try:
-            methods[name] = importlib.import_module(name).optimize
+            methods[name] = importlib.import_module(module_name).optimize
         except ModuleNotFoundError as error:
-            if error.name != name:
+            if error.name != module_name:
                 raise
             methods[name] = None
     return methods

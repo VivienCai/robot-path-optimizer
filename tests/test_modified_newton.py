@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from modified_newton import _descent_direction, optimize
+from robot_path_optimizer.optimizers.modified_newton import _descent_direction, optimize
 
 
 class ModifiedNewtonTests(unittest.TestCase):
