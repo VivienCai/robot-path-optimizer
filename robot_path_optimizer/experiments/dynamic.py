@@ -8,7 +8,9 @@ import time
 import numpy as np
 
 from .static import DEFAULT_WEIGHTS, SHARED_SETTINGS, load_methods
-from ..planning.geometry import DEFAULT_FEASIBILITY_TOLERANCE, point_to_segment_distance
+from ..planning.geometry import (
+    DEFAULT_FEASIBILITY_TOLERANCE, path_wall_distances, point_to_segment_distance, wall_bounds,
+)
 from ..planning.objective import (
     boundary_violations,
     pack_path,
@@ -18,11 +20,16 @@ from ..planning.objective import (
 )
 from ..planning.penalty import run_penalty_schedule
 from ..planning.scenarios import (
-    detour_demo_scenario, multi_obstacle_scenario, slalom_scenario, static_scenario,
+    WALL_COURSE_TICK, detour_demo_scenario, multi_obstacle_scenario, resample_polyline, slalom_scenario,
+    static_scenario, wall_course_scenario,
 )
 
 
 SLALOM_SIMULATION = {"dt": 2.0, "max_speed": 1.225, "planning_buffer": 0.03}
+WALL_COURSE_SIMULATION = {
+    "dt": WALL_COURSE_TICK, "max_speed": 1.38, "steps": 12, "station_steps": 5,
+    "planning_buffer": 0.07,
+}
 
 
 def crossing_scenario(moving=True):
@@ -57,6 +64,7 @@ def _predictions(scenario, times):
 def _timed_objective(scenario, predictions, travel_limit, rho):
     margin = scenario["robot_radius"] + scenario["safety_margin"]
     origin = np.zeros(2)
+    walls = wall_bounds(scenario)
 
     def objective(x):
         path = reconstruct_path(scenario, x)
@@ -64,6 +72,9 @@ def _timed_objective(scenario, predictions, travel_limit, rho):
         boundary = boundary_violations(scenario, path[1:-1])
         penalty = np.square(np.maximum(speed_residuals, 0.0)).sum()
         penalty += np.square(np.maximum(boundary, 0.0)).sum()
+        if len(walls):
+            wall_residuals = margin - path_wall_distances(path, walls)
+            penalty += np.square(np.maximum(wall_residuals, 0.0)).sum()
         for radius, centres in predictions:
             relative = path - centres
             for start, end in zip(relative[:-1], relative[1:]):
@@ -94,6 +105,12 @@ def _validate_interval(scenario, start, end, times, travel_limit):
         raise FloatingPointError("Motion bounds and distance must be finite.")
     speed_residual = distance - travel_limit
     clearance = float("inf")
+    walls = wall_bounds(scenario)
+    if len(walls):
+        distances = path_wall_distances(np.array([start, end]), walls)
+        if not np.isfinite(distances).all():
+            raise FloatingPointError("Wall clearance must be finite.")
+        clearance = float(distances.min()) - scenario["robot_radius"]
     for radius, centres in _predictions(scenario, times):
         first, last = np.array([start, end]) - centres
         delta = last - first
@@ -119,12 +136,15 @@ def _validate_interval(scenario, start, end, times, travel_limit):
 
 def simulate(
     scenario, optimizer, settings, weights, *, dt=1.0, max_speed=1.5, steps=10,
-    planning_buffer=0.0,
+    planning_buffer=0.0, start_time=0.0,
 ):
     """Execute checked motions with an optional buffer on the soft planning constraints."""
     steps = operator.index(steps)
     if steps < 1 or not (0 < dt < np.inf and 0 < max_speed < np.inf):
         raise ValueError("Require at least one step, positive finite dt and max_speed.")
+    deadline = start_time + steps * dt
+    if not 0 <= start_time < deadline < np.inf:
+        raise ValueError("Simulation start and deadline must be finite and increasing.")
     travel_limit = max_speed * dt
     if not 0 <= planning_buffer < travel_limit:
         raise ValueError("Planning buffer must be nonnegative and below the per-step travel limit.")
@@ -132,7 +152,7 @@ def simulate(
     validate_fixed_endpoints(scenario)
     current = np.array(scenario["start"], dtype=float)
     goal = np.array(scenario["goal"], dtype=float)
-    initial = _validate_interval(scenario, current, current, (0.0, 0.0), 0.0)
+    initial = _validate_interval(scenario, current, current, (start_time, start_time), 0.0)
     route = [current.tolist()]
     updates = []
     travelled = 0.0
@@ -140,7 +160,11 @@ def simulate(
     max_violation = initial["max_constraint_violation"]
     failed = 0
     reason = "Deadline reached." if initial["feasible"] else "Initial pose failed validation."
-    seed = np.linspace(current, goal, steps + 1)
+    seed_via = tuple(scenario.get("seed_via", ()))
+    seed = (
+        resample_polyline([current, *seed_via, goal], steps + 1)
+        if seed_via else np.linspace(current, goal, steps + 1)
+    )
 
     for tick in range(steps if initial["feasible"] else 0):
         if np.linalg.norm(current - goal) <= DEFAULT_FEASIBILITY_TOLERANCE:
@@ -148,7 +172,7 @@ def simulate(
             break
 
         started = time.perf_counter()
-        times = dt * np.arange(tick, steps + 1)
+        times = start_time + dt * np.arange(tick, steps + 1)
         local = {**scenario, "start": current}
         predictions = _predictions(local, times)
         planning_scenario = {**local, "safety_margin": local["safety_margin"] + planning_buffer}
@@ -194,6 +218,8 @@ def simulate(
         route.append(current.tolist())
         if action == "move":
             seed = plan[1:]
+        elif seed_via:
+            seed = np.vstack([current, plan[2:]])
         else:
             seed = np.linspace(current, goal, steps - tick)
 
@@ -210,12 +236,60 @@ def simulate(
         "route": route,
         "dt": dt,
         "max_speed": max_speed,
-        "deadline": steps * dt,
+        "deadline": deadline,
         "planning_buffer": planning_buffer,
         "feasibility_tolerance": DEFAULT_FEASIBILITY_TOLERANCE,
         "updates": updates,
         **{key: sum(update[key] for update in updates)
            for key in ("iterations", "function_evaluations", "runtime")},
+    }
+
+
+def simulate_via_station(
+    scenario, optimizer, settings, weights, *, station_steps, steps=12, dt=1.0,
+    max_speed=1.5, planning_buffer=0.0,
+):
+    """Reach a fixed station before planning to the goal on the same clock."""
+    steps, station_steps = operator.index(steps), operator.index(station_steps)
+    if not 0 < station_steps < steps:
+        raise ValueError("The station deadline must leave at least one step for the final leg.")
+    station = np.asarray(scenario["station"], dtype=float)
+    options = {"dt": dt, "max_speed": max_speed, "planning_buffer": planning_buffer}
+    weights = tuple(weights)
+    first_leg = {**scenario, "goal": station, "seed_via": scenario.get("seed_to_station", ())}
+    first = simulate(first_leg, optimizer, settings, weights, steps=station_steps, **options)
+    reached_station = first["goal_reached_without_collision"]
+    elapsed_steps = len(first["route"]) - 1
+    station_time = elapsed_steps * dt if reached_station else None
+    mission = {
+        **first,
+        "deadline": steps * dt,
+        "station": station.tolist(),
+        "station_reached": reached_station,
+        "station_time": station_time,
+        "station_deadline": station_steps * dt,
+    }
+    if not reached_station:
+        mission["termination_reason"] = f"Station not reached. {first['termination_reason']}"
+        return mission
+
+    second_leg = {**scenario, "start": first["route"][-1]}
+    second = simulate(
+        second_leg, optimizer, settings, weights,
+        steps=steps - elapsed_steps, start_time=station_time, **options,
+    )
+    clearances = [r["minimum_clearance"] for r in (first, second) if r["minimum_clearance"] is not None]
+    return {
+        **mission,
+        "goal_reached_without_collision": second["goal_reached_without_collision"],
+        "termination_reason": second["termination_reason"],
+        "route": first["route"] + second["route"][1:],
+        "updates": first["updates"] + second["updates"],
+        "minimum_clearance": min(clearances, default=None),
+        "max_constraint_violation": max(first["max_constraint_violation"], second["max_constraint_violation"]),
+        **{key: first[key] + second[key] for key in (
+            "distance_travelled", "failed_replans", "iterations", "function_evaluations", "runtime",
+        )},
     }
 
 
@@ -235,7 +309,8 @@ def compare_dynamic(methods, settings, weights=DEFAULT_WEIGHTS, *, scenarios=Non
                 yield {**row, "status": "unavailable", "termination_reason": f"{method} is not integrated"}
                 continue
             try:
-                result = simulate(scenario, optimizer, settings, weights, **simulation)
+                runner = simulate_via_station if "station" in scenario else simulate
+                result = runner(scenario, optimizer, settings, weights, **simulation)
             except (ValueError, ArithmeticError) as error:
                 yield {**row, "status": "error", "termination_reason": str(error)}
                 continue
@@ -258,6 +333,10 @@ def main():
         "--slalom", action="store_true",
         help="Compare parked obstacles, staggered crossings, and delayed crossings on a longer map.",
     )
+    scenario_group.add_argument(
+        "--wall-course", action="store_true",
+        help="Run a required station stop and final goal through walls and optional circular traffic.",
+    )
     args = parser.parse_args()
     if args.max_iterations < 0:
         parser.error("--max-iterations must be nonnegative")
@@ -271,6 +350,11 @@ def main():
     elif args.slalom:
         scenarios = [slalom_scenario(case) for case in ("fixed", "staggered", "delayed")]
         simulation = SLALOM_SIMULATION
+    elif args.wall_course:
+        scenarios = [
+            wall_course_scenario(case) for case in ("walls_only", "staggered", "delayed")
+        ]
+        simulation = WALL_COURSE_SIMULATION
     rows = compare_dynamic(load_methods(), settings, scenarios=scenarios, simulation=simulation)
     print(json.dumps(list(rows), indent=2, allow_nan=False))
 

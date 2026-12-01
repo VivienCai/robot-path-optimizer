@@ -4,15 +4,164 @@ import unittest
 import numpy as np
 
 from robot_path_optimizer.experiments.dynamic import (
-    SLALOM_SIMULATION, compare_dynamic, crossing_scenario, simulate, validate_motion,
+    SLALOM_SIMULATION, WALL_COURSE_SIMULATION, compare_dynamic, crossing_scenario,
+    simulate, simulate_via_station, validate_motion,
 )
+from robot_path_optimizer.experiments.static import DEFAULT_WEIGHTS, SHARED_SETTINGS
 from robot_path_optimizer.optimizers.steepest_descent import optimize
+from robot_path_optimizer.planning.geometry import path_wall_distances, validate_path, wall_bounds
 from robot_path_optimizer.planning.scenarios import (
-    detour_demo_scenario, multi_obstacle_scenario, slalom_scenario, static_scenario,
+    detour_demo_scenario, multi_obstacle_scenario, resample_polyline, slalom_scenario,
+    static_scenario, wall_course_scenario,
 )
 
 
 class DynamicExperimentTests(unittest.TestCase):
+    def test_wall_distance_covers_interior_faces_corners_and_waits(self):
+        walls = wall_bounds({"walls": [[(2, 1), (2.5, 3)]]})
+        cases = [
+            ([(1, 2), (3, 2)], 0.0),
+            ([(1, 0), (2, 1)], 0.0),
+            ([(2, 2), (2, 4)], 0.0),
+            ([(2.1, 2), (2.4, 2)], 0.0),
+            ([(2.4, 0), (2.4, 4)], 0.0),
+            ([(2, 4), (2, 5)], 1.0),
+            ([(1, 2), (1, 2)], 1.0),
+            ([(2.2, 2), (2.2, 2)], 0.0),
+            ([(3, 3.5), (4, 3.5)], np.sqrt(0.5)),
+            ([(1, 0), (3, 0)], 1.0),
+        ]
+        for segment, expected in cases:
+            with self.subTest(segment=segment):
+                self.assertAlmostEqual(path_wall_distances(np.array(segment), walls)[0, 0], expected)
+
+    def test_wall_crossing_is_penalized_and_rejected(self):
+        scenario = static_scenario()
+        scenario.update(obstacles=[], walls=[[(4.5, 3), (5.5, 7)]])
+        values = []
+
+        def inspect_objective(objective, x0, settings):
+            values.append(objective(x0))
+            return optimize(objective, x0, settings)
+
+        route = [scenario["start"], scenario["goal"]]
+        self.assertFalse(validate_path(scenario, route)["feasible"])
+        result = simulate(
+            scenario, inspect_objective, {"max_iterations": 0}, [100],
+            steps=1, max_speed=10.0,
+        )
+        self.assertAlmostEqual(values[0], 8.0 + 100 * 0.3**2)
+        self.assertFalse(result["goal_reached_without_collision"])
+        self.assertEqual(result["updates"][0]["action"], "wait")
+
+    def test_wall_course_seed_threads_all_three_barriers(self):
+        scenario = wall_course_scenario("walls_only")
+        start, station, goal = scenario["start"], scenario["station"], scenario["goal"]
+        self.assertEqual(len(wall_bounds(scenario)), 3)
+        self.assertFalse(validate_path(scenario, [start, goal])["feasible"])
+        station_steps = WALL_COURSE_SIMULATION["station_steps"]
+        goal_steps = WALL_COURSE_SIMULATION["steps"] - station_steps
+        first = resample_polyline([start, *scenario["seed_to_station"], station], station_steps + 1)
+        second = resample_polyline([station, *scenario["seed_via"], goal], goal_steps + 1)
+        seed = np.vstack([first, second[1:]])
+        np.testing.assert_array_equal(seed[station_steps], station)
+        self.assertTrue(validate_path(scenario, seed)["feasible"])
+        dt = WALL_COURSE_SIMULATION["dt"]
+        for tick, (a, b) in enumerate(zip(seed[:-1], seed[1:])):
+            with self.subTest(tick=tick):
+                report = validate_motion(scenario, a, b, dt * tick, dt * (tick + 1),
+                                         WALL_COURSE_SIMULATION["max_speed"])
+                self.assertTrue(report["feasible"])
+
+    def test_wall_course_changes_traffic_timing_on_the_same_map(self):
+        staggered = wall_course_scenario("staggered")
+        delayed = wall_course_scenario("delayed")
+        self.assertEqual(staggered["walls"], delayed["walls"])
+        self.assertEqual(staggered["seed_to_station"], delayed["seed_to_station"])
+        self.assertEqual(staggered["seed_via"], delayed["seed_via"])
+        self.assertEqual(len(staggered["obstacles"]), 2)
+        dt = WALL_COURSE_SIMULATION["dt"]
+        for mover, shifted in zip(staggered["obstacles"], delayed["obstacles"]):
+            self.assertEqual(mover["radius"], shifted["radius"])
+            for time in (dt, 5 * dt, 12 * dt):
+                np.testing.assert_allclose(shifted["position_at"](time), mover["position_at"](time - dt))
+
+    def test_middle_patrol_reverses_on_tick_boundaries_without_entering_walls(self):
+        dt = WALL_COURSE_SIMULATION["dt"]
+        times = dt * np.arange(WALL_COURSE_SIMULATION["steps"] + 1)
+        for case in ("staggered", "delayed"):
+            scenario = wall_course_scenario(case)
+            patrol = scenario["obstacles"][0]
+            position_at = patrol["position_at"]
+            centres = np.array([position_at(t) for t in times])
+            np.testing.assert_array_equal(centres[:, 1], np.full(len(times), centres[0, 1]))
+            heading = np.diff(centres[:, 0])
+            self.assertTrue(np.any(heading < 0) and np.any(heading > 0))
+            np.testing.assert_allclose(
+                [position_at(t + dt / 2) for t in times[:-1]],
+                (centres[:-1] + centres[1:]) / 2,
+            )
+            self.assertGreater(path_wall_distances(centres, wall_bounds(scenario)).min(), patrol["radius"])
+
+    def test_both_circles_obstruct_the_timed_walls_only_route(self):
+        baseline = simulate_via_station(
+            wall_course_scenario("walls_only"), optimize, {**SHARED_SETTINGS, "max_iterations": 10},
+            DEFAULT_WEIGHTS, **WALL_COURSE_SIMULATION,
+        )
+        self.assertTrue(baseline["goal_reached_without_collision"])
+        dt = baseline["dt"]
+        route = baseline["route"]
+        for case in ("staggered", "delayed"):
+            scenario = wall_course_scenario(case)
+            for mover in scenario["obstacles"]:
+                with self.subTest(case=case, obstacle=mover["name"]):
+                    single_mover = {**scenario, "obstacles": [mover]}
+                    self.assertTrue(any(
+                        not validate_motion(
+                            single_mover, a, b, tick * dt, (tick + 1) * dt, baseline["max_speed"],
+                        )["feasible"]
+                        for tick, (a, b) in enumerate(zip(route[:-1], route[1:]))
+                    ))
+
+    def test_mission_visits_station_before_goal(self):
+        scenario = static_scenario()
+        scenario.update(obstacles=[], station=[3, 7], goal=[5, 5])
+        result = simulate_via_station(
+            scenario, optimize, {"max_iterations": 0}, [10], steps=6, station_steps=2, max_speed=2,
+        )
+        self.assertTrue(result["goal_reached_without_collision"])
+        self.assertTrue(result["station_reached"])
+        self.assertEqual(result["station_time"], 2.0)
+        self.assertEqual(result["route"][2], [3, 7])
+        self.assertEqual(result["route"][-1], [5, 5])
+        self.assertEqual([update["time"] for update in result["updates"]], list(range(6)))
+
+    def test_mission_cannot_skip_unreachable_station(self):
+        scenario = static_scenario()
+        scenario.update(obstacles=[], station=[5, 7], goal=[2, 5])
+        result = simulate_via_station(
+            scenario, optimize, {"max_iterations": 0}, [10], steps=3, station_steps=1, max_speed=1,
+        )
+        self.assertFalse(result["goal_reached_without_collision"])
+        self.assertFalse(result["station_reached"])
+        self.assertIsNone(result["station_time"])
+        self.assertEqual(result["route"], [[1, 5], [1, 5]])
+
+    def test_obstacle_clock_does_not_reset_after_station(self):
+        scenario = static_scenario()
+        scenario.update(station=[2, 5], goal=[3, 5], obstacles=[{
+            "name": "Crossing after station",
+            "radius": 0.2,
+            "position_at": lambda time: [2.7, 5 + 3 * (time - 1.7)],
+        }])
+        result = simulate_via_station(
+            scenario, optimize, {"max_iterations": 0}, [10], steps=2, station_steps=1,
+        )
+        self.assertTrue(result["station_reached"])
+        self.assertFalse(result["goal_reached_without_collision"])
+        self.assertEqual(result["updates"][-1]["time"], 1.0)
+        self.assertEqual(result["updates"][-1]["action"], "wait")
+
     def test_slalom_blocks_both_passages_and_preserves_crossing_geometry(self):
         fixed = slalom_scenario("fixed")
         staggered = slalom_scenario("staggered")

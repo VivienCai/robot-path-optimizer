@@ -144,6 +144,40 @@ planning horizon shrinks after each step. A rejected motion leads to a checked w
 or a stop if waiting is unsafe. JSON includes the executed route, clearance,
 failed replans, and planning time for each update.
 
+### Wall-course comparison
+
+```sh
+mkdir -p results
+python -m robot_path_optimizer.experiments.dynamic --wall-course --max-iterations 10 > results/horizontal_patrol_course.json
+```
+
+Three thick rectangular walls project from alternating sides of a 20 × 13
+map. The robot starts at `(1, 6)`, goes below the first barrier to reach
+the required station at `(8, 9.65)`, and then plans to `(19, 6)` via
+the remaining barriers. A run counts as complete only after reaching both
+targets in order. The simulation clock and the moving obstacles continue
+from the station arrival time.
+
+Both solvers use the same rough seeds. The station deadline is 5 ticks, and
+the total mission deadline is 12 ticks. Each tick is 3.5 s, the speed limit
+is 1.38 units/s, and the planning buffer is 0.07 units.
+
+| Case | Traffic |
+| --- | --- |
+| `wall_course_walls_only` | The alternating barriers require two large changes in heading. |
+| `wall_course_staggered` | One circle patrols left and right above the middle barrier. The other moves vertically near the exit. |
+| `wall_course_delayed` | The same circles follow the same tracks one tick (3.5 s) later. |
+
+Optional `walls` entries contain the lower-left and upper-right corners of
+each solid rectangle. The planner penalizes insufficient distance from the
+full robot-center segment to the wall's surface. Execution requires a
+center-to-wall distance of at least 0.30 units, which gives the robot's edge
+0.10 units of clearance. It also checks circular traffic over each full
+time interval. The planner optimizes each leg's waypoints from its rough
+polyline. The run report records station arrival time and final mission
+completion separately. Replaying the walls-only route on the same clock
+shows that each moving circle obstructs it in both traffic schedules.
+
 ### Long-course slalom comparison
 
 ```sh
