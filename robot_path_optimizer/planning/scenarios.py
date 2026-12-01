@@ -114,6 +114,35 @@ def _middle_patrol_position(time):
     return np.array([np.interp(time / WALL_COURSE_TICK, ticks, positions), 8.15])
 
 
+def static_wall_pattern(pattern):
+    """Build a solid-wall layout for untimed path optimization."""
+    layouts = {
+        "long_bow": {
+            "width": 150.0, "height": 45.0, "start": (1.0, 21.5), "goal": (149.0, 21.5),
+            "walls": [[(5.0, 0.0), (145.0, 4.0)], [(5.0, 39.0), (145.0, 45.0)]],
+        },
+        "tight_hairpin": {
+            "width": 16.0, "height": 14.0, "start": (1.0, 10.0), "goal": (15.0, 10.0),
+            "walls": [[(6.8, 3.6), (9.2, 14.0)], [(6.3, 0.0), (9.7, 2.5)]],
+        },
+        "dense_switchbacks": {
+            "width": 24.0, "height": 14.0, "start": (1.0, 7.0), "goal": (23.0, 7.0),
+            "walls": [
+                [(5.0, 5.1), (6.25, 14.0)], [(11.0, 0.0), (12.4, 8.65)],
+                [(17.0, 5.4), (18.4, 14.0)],
+            ],
+        },
+    }
+    layout = layouts.get(pattern)
+    if layout is None:
+        raise ValueError(f"Unknown static wall pattern: {pattern!r}.")
+
+    scenario = static_scenario()
+    scenario.update(name=pattern, obstacles=[])
+    scenario.update(layout, start=np.array(layout["start"]), goal=np.array(layout["goal"]))
+    return scenario
+
+
 def wall_course_scenario(crossings="staggered"):
     """Build a station-to-goal mission through three barriers and optional traffic."""
     if crossings not in ("walls_only", "staggered", "delayed"):

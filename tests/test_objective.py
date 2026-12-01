@@ -137,6 +137,16 @@ class PenalizedObjectiveTests(unittest.TestCase):
     def test_direct_segment_is_penalized_even_without_waypoints(self):
         self.assertAlmostEqual(make_objective(self.scenario, 10)([]), 8 + 10 * 1.3**2)
 
+    def test_static_wall_penalty_uses_the_entire_segment(self):
+        scenario = {**self.scenario, "obstacles": [], "walls": [[(4.5, 3), (5.5, 7)]]}
+        self.assertAlmostEqual(make_objective(scenario, 0)([]), 8.0)
+        self.assertAlmostEqual(make_objective(scenario, 10)([]), 8 + 10 * 0.3**2)
+        clear_route = [4.0, 7.5, 6.0, 7.5]
+        self.assertAlmostEqual(
+            make_objective(scenario, 10)(clear_route),
+            path_length(reconstruct_path(scenario, clear_route)),
+        )
+
     def test_no_obstacles_supports_empty_residuals_and_boundary_only_penalty(self):
         self.scenario["obstacles"] = []
         x = [5.0, -0.2]

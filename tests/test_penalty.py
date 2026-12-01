@@ -56,3 +56,13 @@ class PenaltyScheduleTests(unittest.TestCase):
         self.assertEqual([stage["rho"] for stage in result["stages"]], [10, 100])
         self.assertEqual(result["validation"], validate_path(scenario, result["path"]))
         self.assertGreater(result["iterations"], 0)
+
+    def test_static_planning_buffer_does_not_tighten_validation(self):
+        scenario = static_scenario()
+        scenario.update(obstacles=[], walls=[[(4, 0), (6, 4.68)]])
+        result = optimize_static(
+            scenario, optimize, [], {"max_iterations": 0}, [100], planning_buffer=0.05,
+        )
+        self.assertAlmostEqual(result["stages"][0]["objective_history"][0], 8 + 100 * 0.03**2)
+        self.assertTrue(result["validation"]["feasible"])
+        self.assertAlmostEqual(result["validation"]["minimum_clearance"], 0.12)

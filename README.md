@@ -123,6 +123,26 @@ quadratic penalties can leave a shorter final path with a clearance violation,
 even after more iterations. When this happens, `feasible_fallback` gives the
 shortest independently validated seed or stage result, if one exists.
 
+### Static wall stress tests
+
+```sh
+mkdir -p results
+python -m robot_path_optimizer.experiments.static --wall-stress > results/static_wall_stress.json
+```
+
+| Case | What it stresses | Steepest descent cap | Modified Newton cap |
+| --- | --- | ---: | ---: |
+| `long_bow` | Smooth, low-curvature path corrections over a long corridor. The 148-unit straight path is feasible and gives a known optimal length. | 35 | 2 |
+| `tight_hairpin` | Clearance at two corners and a 1.1-unit gap. The final-path feasibility flag separates usable paths from small clearance misses. | 18 | 1 |
+| `dense_switchbacks` | Three alternating barriers and 24 intermediate waypoints, which increase the size of the finite-difference Hessian. | 45 | 1 |
+
+Caps are accepted updates per penalty stage. They were calibrated in trial
+runs to give similar actual objective-call counts within each case. The
+runner reports the actual counts, since stopping and backtracking can vary.
+Use `--wall-stress --max-iterations 10` to compare at one shared update cap
+instead. All stress runs share the same starting path, penalty schedule,
+and 0.05-unit planning buffer within each solver pair.
+
 ## Moving-obstacle comparison
 
 Run the moving-obstacle simulation locally for matched stationary and
