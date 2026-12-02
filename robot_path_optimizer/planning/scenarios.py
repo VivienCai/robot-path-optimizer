@@ -3,6 +3,9 @@
 import numpy as np
 
 
+WALL_COURSE_TICK = 3.5
+
+
 def _static_obstacle_position(_time):
     return np.array([5.0, 5.0])
 
@@ -104,15 +107,62 @@ def slalom_scenario(crossings="staggered"):
     return scenario
 
 
-def initial_path(scenario):
-    """Return 22 points equally spaced by arc length along the seed polyline."""
-    vertices = np.array([scenario["start"], [5.0, 7.0], scenario["goal"]])
+def _middle_patrol_position(time):
+    # Reversals and speed changes land on replanning ticks.
+    ticks = (0, 2, 3, 5, 7, 9, 12)
+    positions = (13.05, 9.85, 13.05, 10.15, 9.85, 13.05, 9.85)
+    return np.array([np.interp(time / WALL_COURSE_TICK, ticks, positions), 8.15])
+
+
+def wall_course_scenario(crossings="staggered"):
+    """Build a station-to-goal mission through three barriers and optional traffic."""
+    if crossings not in ("walls_only", "staggered", "delayed"):
+        raise ValueError("Crossings must be 'walls_only', 'staggered', or 'delayed'.")
+
+    scenario = static_scenario()
+    obstacles = []
+    if crossings != "walls_only":
+        delay = WALL_COURSE_TICK if crossings == "delayed" else 0.0
+        obstacles = [
+            {
+                "name": "Middle patrol",
+                "radius": 0.72,
+                "position_at": lambda time: _middle_patrol_position(time - delay),
+            },
+            _vertical_obstacle("East mover", 0.95, 16.7, 8.8 + 0.11 * delay, -0.11),
+        ]
+    outer_bottom, middle_top = 4.8, 7.2
+    low_seed, high_seed = outer_bottom - 1.25, middle_top + 1.25
+    scenario.update(
+        name=f"wall_course_{crossings}", width=20.0, height=13.0,
+        start=np.array([1.0, 6.0]), goal=np.array([19.0, 6.0]),
+        station=np.array([8.0, 9.65]),
+        walls=[
+            [(4.9, outer_bottom), (6.05, 13.0)],
+            [(9.4, 0.0), (10.6, middle_top)],
+            [(13.95, outer_bottom), (15.1, 13.0)],
+        ],
+        seed_to_station=[(5.1, low_seed), (6.45, low_seed)],
+        seed_via=[(10.4, high_seed), (14.15, low_seed), (14.9, low_seed)],
+        obstacles=obstacles,
+    )
+    return scenario
+
+
+def resample_polyline(vertices, count):
+    """Return points at equal distances along a polyline."""
+    vertices = np.asarray(vertices, dtype=float)
     lengths = np.linalg.norm(np.diff(vertices, axis=0), axis=1)
     arc_lengths = np.concatenate(([0.0], np.cumsum(lengths)))
-    samples = np.linspace(0.0, arc_lengths[-1], 22)
+    samples = np.linspace(0.0, arc_lengths[-1], count)
     return np.column_stack(
         [np.interp(samples, arc_lengths, coordinate) for coordinate in vertices.T]
     )
+
+
+def initial_path(scenario):
+    """Return 22 points equally spaced by arc length along the seed polyline."""
+    return resample_polyline([scenario["start"], [5.0, 7.0], scenario["goal"]], 22)
 
 
 def straight_line_path(scenario):
