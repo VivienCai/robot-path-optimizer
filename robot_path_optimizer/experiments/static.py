@@ -9,7 +9,7 @@ import numpy as np
 from ..planning.geometry import validate_path
 from ..planning.objective import pack_path, path_length, reconstruct_path
 from ..planning.penalty import optimize_static
-from ..planning.scenarios import initial_path, static_scenario, straight_line_path
+from ..planning.scenarios import initial_path, static_scenario, static_wall_pattern, straight_line_path
 
 
 SHARED_SETTINGS = {
@@ -22,6 +22,12 @@ SHARED_SETTINGS = {
     "max_line_search_steps": 30,
 }
 DEFAULT_WEIGHTS = (10.0, 100.0, 1000.0)
+WALL_PATTERN_BUFFER = 0.05
+STRESS_ITERATION_CAPS = {
+    "long_bow": {"steepest_descent": 35, "modified_newton": 2},
+    "tight_hairpin": {"steepest_descent": 18, "modified_newton": 1},
+    "dense_switchbacks": {"steepest_descent": 45, "modified_newton": 1},
+}
 
 
 def load_methods():
@@ -75,6 +81,25 @@ def static_cases(include_variants=False):
         yield "higher_weights", scenario, seed, (100.0, 1000.0, 10000.0)
 
 
+def wall_stress_cases():
+    """Yield a smooth bow, a tight hairpin, and a dense switchback seed."""
+    bow = static_wall_pattern("long_bow")
+    fraction = np.linspace(0.0, 1.0, 12)
+    seed = bow["start"] + fraction[:, None] * (bow["goal"] - bow["start"])
+    seed[1:-1, 1] += 13.5 * np.sin(np.pi * fraction[1:-1])
+    yield bow["name"], bow, seed, DEFAULT_WEIGHTS
+
+    specs = (
+        ("tight_hairpin", 10, [(5.9, 2.95), (6.6, 3.03), (9.45, 3.03), (10.1, 2.95)]),
+        ("dense_switchbacks", 24, [(4.6, 3.96), (6.65, 3.96), (10.6, 10.05),
+                                   (12.8, 10.05), (16.6, 4.1), (18.8, 4.1)]),
+    )
+    for name, waypoint_count, bends in specs:
+        scenario = static_wall_pattern(name)
+        vertices = np.array([scenario["start"], *bends, scenario["goal"]])
+        yield name, scenario, _resample_seed(vertices, waypoint_count), DEFAULT_WEIGHTS
+
+
 def _stage_summary(stage):
     return {key: value for key, value in stage.items() if key != "x"}
 
@@ -104,7 +129,7 @@ def _feasible_fallback(scenario, seed, result):
     return best
 
 
-def compare_static(cases, methods, settings):
+def compare_static(cases, methods, settings, *, planning_buffer=0.0):
     """Run each method on the same cases and preserve all reported outcomes."""
     for name, scenario, seed, weights in cases:
         weights = tuple(weights)
@@ -113,12 +138,15 @@ def compare_static(cases, methods, settings):
             row = {
                 "case": name, "method": method, "weights": list(weights),
                 "settings": dict(settings), "initial_path": seed.tolist(),
+                "planning_buffer": planning_buffer,
             }
             if optimizer is None:
                 yield {**row, "status": "unavailable", "termination_reason": f"{method} is not integrated"}
                 continue
             try:
-                result = optimize_static(scenario, optimizer, x0, settings, weights)
+                result = optimize_static(
+                    scenario, optimizer, x0, settings, weights, planning_buffer=planning_buffer,
+                )
                 fallback = _feasible_fallback(scenario, seed, result)
             except (ValueError, ArithmeticError) as error:
                 yield {**row, "status": "error", "termination_reason": str(error)}
@@ -146,15 +174,38 @@ def compare_static(cases, methods, settings):
             }
 
 
+def compare_wall_stress(methods):
+    """Use preset update caps calibrated to comparable objective-call counts."""
+    for case in wall_stress_cases():
+        for method, optimizer in methods.items():
+            settings = {**SHARED_SETTINGS, "max_iterations": STRESS_ITERATION_CAPS[case[0]][method]}
+            yield from compare_static(
+                [case], {method: optimizer}, settings, planning_buffer=WALL_PATTERN_BUFFER,
+            )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variants", action="store_true", help="include one-factor variations")
-    parser.add_argument("--max-iterations", type=int, default=SHARED_SETTINGS["max_iterations"])
+    cases_group = parser.add_mutually_exclusive_group()
+    cases_group.add_argument("--variants", action="store_true", help="include one-factor variations")
+    cases_group.add_argument("--wall-stress", action="store_true", help="compare wall layouts under stress")
+    parser.add_argument(
+        "--max-iterations", type=int,
+        help="shared update cap per stage (wall stress uses matched-work presets when omitted)",
+    )
     args = parser.parse_args()
-    if args.max_iterations < 0:
+    if args.max_iterations is not None and args.max_iterations < 0:
         parser.error("--max-iterations must be nonnegative")
-    settings = {**SHARED_SETTINGS, "max_iterations": args.max_iterations}
-    rows = compare_static(static_cases(args.variants), load_methods(), settings)
+    methods = load_methods()
+    if args.wall_stress and args.max_iterations is None:
+        rows = compare_wall_stress(methods)
+    else:
+        settings = dict(SHARED_SETTINGS)
+        if args.max_iterations is not None:
+            settings["max_iterations"] = args.max_iterations
+        cases = wall_stress_cases() if args.wall_stress else static_cases(args.variants)
+        planning_buffer = WALL_PATTERN_BUFFER if args.wall_stress else 0.0
+        rows = compare_static(cases, methods, settings, planning_buffer=planning_buffer)
     print(json.dumps(list(rows), indent=2, allow_nan=False))
 
 

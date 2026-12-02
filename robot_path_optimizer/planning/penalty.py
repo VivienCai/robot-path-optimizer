@@ -58,10 +58,15 @@ def run_penalty_schedule(objective_factory, optimizer, x0, settings, weights):
     }
 
 
-def optimize_static(scenario, optimizer, x0, settings, weights):
+def optimize_static(scenario, optimizer, x0, settings, weights, *, planning_buffer=0.0):
     """Solve a static scenario and validate the resulting path independently."""
+    if not 0 <= planning_buffer < np.inf:
+        raise ValueError("Planning buffer must be finite and nonnegative.")
+    planning_scenario = {
+        **scenario, "safety_margin": float(scenario["safety_margin"]) + planning_buffer,
+    }
     result = run_penalty_schedule(
-        lambda rho: make_objective(scenario, rho), optimizer, x0, settings, weights
+        lambda rho: make_objective(planning_scenario, rho), optimizer, x0, settings, weights
     )
     path = reconstruct_path(scenario, result["x"])
     return {**result, "path": path, "validation": validate_path(scenario, path)}

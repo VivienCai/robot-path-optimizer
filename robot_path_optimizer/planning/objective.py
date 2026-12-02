@@ -2,7 +2,9 @@
 
 import numpy as np
 
-from .geometry import DEFAULT_FEASIBILITY_TOLERANCE, point_to_segment_distance
+from .geometry import (
+    DEFAULT_FEASIBILITY_TOLERANCE, path_wall_distances, point_to_segment_distance, wall_bounds,
+)
 
 
 def _points(values, name, minimum_count=0):
@@ -123,7 +125,7 @@ def make_objective(scenario, rho):
     """Build objective(x) for a static scenario and a fixed penalty weight.
 
     The callable accepts flat intermediate waypoints and returns path length
-    plus rho times the sum of squared positive obstacle and boundary residuals.
+    plus rho times the sum of squared positive circle, wall, and boundary residuals.
     Obstacle positions are captured at time zero. A zero weight evaluates
     geometric length alone.
     """
@@ -138,11 +140,17 @@ def make_objective(scenario, rho):
     scenario = {**scenario, "start": start, "goal": goal}
     validate_fixed_endpoints(scenario)
     obstacles = _static_obstacles(scenario)
+    walls = wall_bounds(scenario).copy()
+    wall_margin = float(scenario["robot_radius"]) + float(scenario["safety_margin"])
     for name, point in (("start", start), ("goal", goal)):
         for centre, required_distance in obstacles:
             distance = np.hypot(*(point - centre))
             if required_distance - distance > DEFAULT_FEASIBILITY_TOLERANCE:
                 raise ValueError(f"Scenario {name} violates obstacle clearance.")
+        if len(walls):
+            distances = path_wall_distances(np.array([point, point]), walls)
+            if np.any(wall_margin - distances > DEFAULT_FEASIBILITY_TOLERANCE):
+                raise ValueError(f"Scenario {name} violates wall clearance.")
 
     def objective(x):
         path = reconstruct_path(scenario, x)
@@ -153,6 +161,11 @@ def make_objective(scenario, rho):
         boundary = np.maximum(boundary_violations(scenario, path[1:-1]), 0.0)
         obstacle = np.maximum(_segment_residuals(path, obstacles), 0.0)
         penalty = np.square(boundary).sum() + np.square(obstacle).sum()
+        if len(walls):
+            wall = np.maximum(wall_margin - path_wall_distances(path, walls), 0.0)
+            if not np.isfinite(wall).all():
+                raise FloatingPointError("Wall residuals must be finite.")
+            penalty += np.square(wall).sum()
         return float(length + rho * penalty)
 
     return objective
